@@ -221,6 +221,10 @@ th:first-child, td:first-child { padding-left: 20px; }
 .report-block { min-width: 0; padding: 9px 10px; border: 1px solid #e5ece8; border-left: 2px solid #7fae98; border-radius: 4px; background: #fbfcfb; }
 .report-block h3 { margin: 0 0 4px; color: #46655e; font: 700 8px "Segoe UI", sans-serif; text-transform: uppercase; letter-spacing: .45px; }
 .report-block p { margin: 0; color: #34494d; white-space: pre-line; overflow-wrap: anywhere; }
+.report-item-list { margin: 0; padding-left: 2.2em; color: #34494d; }
+.report-item-list li { padding-left: .35em; overflow-wrap: anywhere; }
+.report-item-list li + li { margin-top: 3px; }
+.report-item-list li::marker { color: #568276; font-weight: 700; }
 .report-empty { color: #98a5a1 !important; font-style: italic; }
 .report-notice { display: flex; align-items: flex-start; gap: 9px; margin: 20px 22px 22px; padding: 10px 12px; border: 1px solid #ead9ae; border-radius: 5px; background: #fff9eb; color: #695633; }
 .report-notice-mark { display: grid; place-items: center; flex: 0 0 auto; width: 17px; height: 17px; border-radius: 50%; background: #ead9ae; color: #715515; font: 700 10px "Segoe UI", sans-serif; }
@@ -356,19 +360,27 @@ dialog::backdrop { background: #10253280; }
   .form-grid .span-2 { grid-column: auto; }
 }
 @media print {
-  @page { margin: 18mm; }
-  body:not(.preview-page) * { visibility: hidden !important; }
-  body:not(.preview-page) #printReport, body:not(.preview-page) #printReport * { visibility: visible !important; }
-  body:not(.preview-page) #printReport { display: block !important; position: absolute; inset: 0; width: 100%; padding: 0; color: #222; }
-  body.preview-page * { visibility: hidden !important; }
-  body.preview-page #previewDocument, body.preview-page #previewDocument * { visibility: visible !important; }
-  body.preview-page #previewDocument { position: absolute; inset: 0; padding: 0; border: 0; box-shadow: none; }
-  body.preview-page #previewDocument .report-sheet { min-height: 0; padding: 0; }
-  .report-sheet { -webkit-print-color-adjust: exact; print-color-adjust: exact; border: 0; border-radius: 0; font-size: 10pt; }
-  #printReport .report-header { padding: 18pt 22pt; }
-  #printReport .report-title { font-size: 25pt; }
-  #printReport .report-property-summary { margin: 14pt 18pt 0; }
-  #printReport .report-schedule { margin: 16pt 18pt 0; }
-  #printReport .report-notice { margin: 16pt 18pt; }
-  .report-schedule-heading, .report-block, .report-notice { break-inside: avoid; }
+  @page { size: letter; margin: 0.55in; }
+  html, body { min-width: 0; background: #fff !important; }
+  body:not(.preview-page) > :not(#printReport) { display: none !important; }
+  body:not(.preview-page) #printReport { display: block !important; position: static; width: auto; padding: 0; color: #222; }
+  body.preview-page > .topbar,
+  body.preview-page .preview-main > :not(#previewDocument) { display: none !important; }
+  body.preview-page .preview-main { width: auto; margin: 0; padding: 0; }
+  body.preview-page #previewDocument { padding: 0; border: 0; box-shadow: none; }
+  .report-sheet { max-width: none !important; border: 0; border-radius: 0; font-size: 10pt; }
+  .report-header { padding: 17pt 20pt !important; border-bottom: 3px solid #245b5c; background: #fff !important; color: #173b46 !important; }
+  .report-header-top { border-bottom-color: #cbd9d4; }
+  .report-brand, .report-title { color: #173b46 !important; }
+  .report-brand-caption, .report-heading > p { color: #617875 !important; }
+  .report-brand-mark { border-color: #9eb8ac; color: #28685c; }
+  .report-draft-tag { border-color: #c5a867; color: #735b28; }
+  .report-heading > span { color: #735b28; }
+  .report-title { font-size: 25pt; }
+  .report-property-summary { margin: 14pt 16pt 0; }
+  .report-schedule { margin: 16pt 16pt 0; }
+  .report-notice { margin: 16pt; }
+  .report-schedule-heading { break-after: avoid-page; }
+  .report-block, .report-notice, .report-item-list li { break-inside: avoid-page; }
+  .report-block p, .report-item-list { orphans: 3; widows: 3; }
 }

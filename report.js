@@ -7,11 +7,13 @@
 
   function reportMarkup(order) {
     const reportBlock = (title, text) => `<article class="report-block"><h3>${escapeHTML(title)}</h3><p class="${text ? "" : "report-empty"}">${escapeHTML(text || "Not provided")}</p></article>`;
-    const itemList = (items) => {
+    const reportListBlock = (title, items) => {
       const entries = (Array.isArray(items) ? items : String(items || "").split(/\r?\n/).filter(Boolean).map((text) => ({ text })))
         .filter((item) => String(item.text || "").trim());
-      if (!entries.length) return "Not provided";
-      return entries.map((item, index) => `${index + 1}. ${item.category ? `${item.category}: ` : ""}${item.text}`).join("\n");
+      const content = entries.length
+        ? `<ol class="report-item-list">${entries.map((item) => `<li>${item.category ? `<strong>${escapeHTML(item.category)}:</strong> ` : ""}${escapeHTML(item.text)}</li>`).join("")}</ol>`
+        : '<p class="report-empty">Not provided</p>';
+      return `<article class="report-block"><h3>${escapeHTML(title)}</h3>${content}</article>`;
     };
     const metaItem = (label, value) => `<div class="report-meta-item"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value || "—")}</strong></div>`;
     return `<article class="report-sheet">
@@ -48,13 +50,13 @@
       <section class="report-schedule">
         <div class="report-schedule-heading"><span class="report-schedule-letter">B</span><div><span class="report-overline">SCHEDULE B</span><h2>Requirements &amp; exceptions</h2></div></div>
         <div class="report-section-grid report-two-column">
-          ${reportBlock("Part I · Requirements", itemList(order.requirements))}
-          ${reportBlock("Part II · Exceptions", itemList(order.exceptions))}
+          ${reportListBlock("Part I · Requirements", order.requirements)}
+          ${reportListBlock("Part II · Exceptions", order.exceptions)}
         </div>
       </section>
       <section class="report-schedule">
         <div class="report-schedule-heading"><span class="report-schedule-letter">C</span><div><span class="report-overline">SCHEDULE C</span><h2>Additional provisions</h2></div></div>
-        <div class="report-section-grid">${reportBlock("Provisions for review", itemList(order.scheduleC))}</div>
+        <div class="report-section-grid">${reportListBlock("Provisions for review", order.scheduleC)}</div>
       </section>
       <footer class="report-notice">
         <span class="report-notice-mark">!</span>
