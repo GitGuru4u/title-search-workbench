@@ -38,6 +38,6 @@ The document dropdown is a broad sample catalog, not an exhaustive or jurisdicti
 
 Uploaded files and order details are stored only in this browser profile; they are not encrypted, synced, backed up, or shared. Do not upload real title, customer, financial, or identity documents.
 
-The optional package tool combines the sample commitment report with selected PDF, JPG/JPEG, and PNG files. TIFF and Office documents are listed as unsupported and are not silently included. The browser downloads pdf-lib from jsDelivr on demand to assemble the PDF; uploaded document contents are processed locally and are not sent to the CDN. An internet connection is needed for the first package export.
+The optional package tool combines the sample commitment report with selected PDF, JPG/JPEG, and PNG files. TIFF and Office documents are listed as unsupported and are not silently included. The browser downloads the pinned pdf-lib bundle on demand from jsDelivr, with unpkg as a fallback; uploaded document contents are processed locally and are not sent to either CDN. An internet connection is needed for the first package export.
 
 A production system needs a secure backend, identity and access management, encrypted data and document storage, audit logging, retention controls, and integrations licensed for the relevant jurisdictions and underwriters. GitHub Pages alone cannot provide those protections or capabilities.

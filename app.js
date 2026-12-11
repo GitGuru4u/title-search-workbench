@@ -837,17 +837,29 @@ async function addAttachmentToPdf(pdf, attachment, library) {
 async function loadPdfLibrary() {
   if (window.PDFLib) return window.PDFLib;
   if (!window.pdfLibPromise) {
-    window.pdfLibPromise = new Promise((resolve, reject) => {
-      const script = document.createElement("script");
-      script.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
-      script.async = true;
-      script.onload = () => window.PDFLib ? resolve(window.PDFLib) : reject(new Error("PDF library did not initialize."));
-      script.onerror = () => {
-        script.remove();
-        reject(new Error("Could not load the PDF library. Check your internet connection and try again."));
-      };
-      document.head.append(script);
-    });
+    const sources = [
+      "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js",
+      "https://unpkg.com/pdf-lib@1.17.1/dist/pdf-lib.min.js"
+    ];
+    window.pdfLibPromise = (async () => {
+      for (const source of sources) {
+        try {
+          await new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = source;
+            script.async = true;
+            script.onload = () => window.PDFLib ? resolve() : reject(new Error("PDF library did not initialize."));
+            script.onerror = () => reject(new Error("PDF library source could not be reached."));
+            document.head.append(script);
+          });
+          return window.PDFLib;
+        } catch {
+          document.querySelectorAll('script[src^="https://cdn.jsdelivr.net/npm/pdf-lib"], script[src^="https://unpkg.com/pdf-lib"]')
+            .forEach((script) => script.remove());
+        }
+      }
+      throw new Error("Could not load the PDF library from the available sources. Check your internet connection and try again.");
+    })();
   }
   try {
     return await window.pdfLibPromise;
