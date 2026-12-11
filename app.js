@@ -214,6 +214,7 @@ let activeView = "dashboard";
 let activeCommitmentSection = "schedule-a";
 let selectedDocumentType = "";
 let editingDocumentId = null;
+let draftDocumentId = null;
 let editingOrderId = null;
 let pendingDeleteOrderId = null;
 let selectedOrderId = orders[0]?.id ?? null;
@@ -385,6 +386,7 @@ function renderCommitment() {
   });
   if (activeCommitmentSection === "documents") {
     container.innerHTML = renderDocuments(order);
+    renderSectionAttachmentLists(order);
     updateDocumentEntrySummary();
     renderPreview(order);
     return;
@@ -466,6 +468,7 @@ function renderDocuments(order) {
   const docs = order.searchDocuments ?? [];
   const selectedType = selectedDocumentType;
   const editingRecord = docs.find((record) => record.id === editingDocumentId);
+  const attachmentId = editingRecord?.id || draftDocumentId;
   const typeOptions = documentTypes.flatMap((group) => group.types.map((type) => `<option value="${escapeHTML(type)}">${escapeHTML(type)}</option>`)).join("");
   const isKnownType = documentTypes.some((group) => group.types.includes(selectedType));
   const category = documentCategory(selectedType);
@@ -482,6 +485,7 @@ function renderDocuments(order) {
           ${documentFieldMarkup(["notes", "Search notes / findings", "textarea", "Summarize what was found and its apparent relevance."], editingRecord?.notes)}
         </div>
         <div class="document-live-summary" id="documentLiveSummary" aria-live="polite"></div>
+        ${renderSectionAttachments(attachmentId, `${selectedType} document`)}
         <div class="document-entry-actions"><span class="document-caution">Confirm the recorded image and indexing before relying on this entry.</span><div class="document-entry-buttons">${editingRecord ? '<button class="button button-outline" type="button" data-cancel-document-edit>Cancel</button>' : ""}<button class="button button-primary" type="button" data-save-document="${escapeHTML(selectedType)}">${editingRecord ? "Save document changes" : "＋ Add document to search"}</button></div></div>
       </div>`
     : '<div class="document-select-hint">Start typing a document type and choose a suggestion to see relevant entry fields.</div>';
@@ -516,9 +520,6 @@ function renderDocuments(order) {
       <div class="record-list">${records || '<div class="empty-items"><span>▤</span><strong>No documents recorded</strong><p>Add each relevant recorded instrument or supporting item found during the search.</p></div>'}</div>
     </section>
   </div>`;
-  const sequence = ++attachmentRenderSequence;
-  clearAttachmentUrls();
-  renderAttachmentLists(order, sequence);
   updateDocumentTypeSuggestions(selectedType);
   return markup;
 }
@@ -992,13 +993,14 @@ function saveSearchDocument(type) {
     if (existing) Object.assign(existing, fields);
   } else {
     order.searchDocuments.unshift({
-      id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      id: draftDocumentId || `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       type,
       category: documentCategory(type),
       ...fields
     });
   }
   editingDocumentId = null;
+  draftDocumentId = null;
   selectedDocumentType = "";
   persistOrders();
   renderOrders();
@@ -1179,8 +1181,14 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
     const order = selectedOrder();
     if (editingDocumentId && order?.searchDocuments.find((record) => record.id === editingDocumentId)?.type !== event.target.value) {
       editingDocumentId = null;
+      draftDocumentId = null;
     }
     selectedDocumentType = event.target.value.trim();
+    if (selectedDocumentType && !editingDocumentId && documentTypes.some((group) => group.types.includes(selectedDocumentType))) {
+      draftDocumentId ||= `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    } else if (!selectedDocumentType) {
+      draftDocumentId = null;
+    }
     window.setTimeout(renderCommitment, 0);
     return;
   }
@@ -1284,6 +1292,7 @@ document.addEventListener("click", (event) => {
     const record = selectedOrder()?.searchDocuments.find((item) => item.id === editDocumentButton.dataset.editDocument);
     if (record) {
       editingDocumentId = record.id;
+      draftDocumentId = null;
       selectedDocumentType = record.type;
       renderCommitment();
     }
@@ -1291,6 +1300,7 @@ document.addEventListener("click", (event) => {
   const cancelDocumentEditButton = event.target.closest("[data-cancel-document-edit]");
   if (cancelDocumentEditButton) {
     editingDocumentId = null;
+    draftDocumentId = null;
     selectedDocumentType = "";
     renderCommitment();
   }
@@ -1301,6 +1311,7 @@ document.addEventListener("click", (event) => {
       order.searchDocuments = order.searchDocuments.filter((item) => item.id !== removeDocumentButton.dataset.removeDocument);
       if (editingDocumentId === removeDocumentButton.dataset.removeDocument) {
         editingDocumentId = null;
+        draftDocumentId = null;
         selectedDocumentType = "";
       }
       persistOrders();
