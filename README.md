@@ -16,6 +16,7 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Separate Schedule C additional-provision entries with editable sample wording
 - Search-document catalog with grouped deed, mortgage/deed of trust, lien, release, easement, probate, tax, lease, court, and supporting-document types
 - Type-to-search document suggestions with document-specific entry fields and illustrative review prompts
+- Upload related files in the document entry form as soon as a type is selected; attachments remain linked when the record is saved
 - Document-type-specific recording, party, amount, dates, and notes fields
 - Upload multiple related files per recorded document (stored in browser-local IndexedDB)
 - Optional single-PDF package with a commitment report and selected PDF/JPG/PNG attachments
