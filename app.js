@@ -391,6 +391,7 @@ function renderCommitment() {
   }
   if (activeCommitmentSection === "schedule-b") {
     container.innerHTML = `<div class="commitment-fields schedule-b-overview"><section><h3 class="section-title">Part I · Requirements</h3>${renderLineItems(order, "requirements")}</section><section><h3 class="section-title">Part II · Exceptions</h3>${renderLineItems(order, "exceptions")}</section></div>`;
+    renderSectionAttachmentLists(order);
     renderPreview(order);
     return;
   }
@@ -401,11 +402,26 @@ function renderCommitment() {
   }
   if (activeCommitmentSection === "requirements" || activeCommitmentSection === "exceptions") {
     container.innerHTML = renderLineItems(order, activeCommitmentSection);
+    renderSectionAttachmentLists(order);
     renderPreview(order);
     return;
   }
-  container.innerHTML = `<div class="commitment-fields">${visibleSections.map((section) => `<section><h3 class="section-title">${section.title}</h3><div class="form-grid">${section.fields.map(fieldMarkup).join("")}</div></section>`).join("")}</div>`;
+  container.innerHTML = `<div class="commitment-fields">${visibleSections.map((section, index) => {
+    const sectionId = `schedule-a-${index}`;
+    return `<section><h3 class="section-title">${section.title}</h3><div class="form-grid">${section.fields.map(fieldMarkup).join("")}</div>${renderSectionAttachments(sectionId, section.title)}</section>`;
+  }).join("")}</div>`;
+  renderSectionAttachmentLists(order);
   renderPreview(order);
+}
+
+function renderSectionAttachments(sectionId, title) {
+  const uploadLabel = `Upload files for ${title}`;
+  return `<div class="attachment-upload section-attachment-upload">
+    <input type="file" hidden multiple accept="${ALLOWED_ATTACHMENT_TYPES}" data-upload-for="${escapeHTML(sectionId)}" aria-label="${escapeHTML(uploadLabel)}">
+    <button class="button button-outline" type="button" data-choose-upload="${escapeHTML(sectionId)}">＋ Upload supporting files</button>
+    <span class="document-caution">PDF, image, or office document · max 25 MB per file · stored in this browser</span>
+  </div>
+  <div class="document-attachments" data-attachments-for="${escapeHTML(sectionId)}"><span class="muted-cell">Loading attachments…</span></div>`;
 }
 
 function renderLineItems(order, section) {
@@ -425,9 +441,13 @@ function renderLineItems(order, section) {
       </div>
       <button class="remove-item" type="button" data-remove-item="${escapeHTML(item.id)}" data-remove-key="${key}" aria-label="Remove ${title.toLowerCase()} ${index + 1}">×</button>
     </article>`).join("");
+  const attachmentMarkup = isRequirement || isException
+    ? renderSectionAttachments(`schedule-b-${key}`, isRequirement ? "Schedule B · Requirements" : "Schedule B · Exceptions")
+    : "";
   return `<div class="commitment-fields item-editor">
     <div class="item-editor-intro"><span class="item-count">${items.length} ${items.length === 1 ? title.toLowerCase() : `${title.toLowerCase()}s`} · sample language is illustrative; verify approved wording</span><button class="button button-outline add-item-button" type="button" data-add-item="${key}">＋ Add ${title.toLowerCase()}</button></div>
     <div class="line-item-list">${rows || `<div class="empty-items"><span>＋</span><strong>No ${title.toLowerCase()}s added</strong><p>Add one item at a time; each item can be edited or removed individually.</p></div>`}</div>
+    ${attachmentMarkup}
   </div>`;
 }
 
@@ -446,9 +466,10 @@ function renderDocuments(order) {
   const docs = order.searchDocuments ?? [];
   const selectedType = selectedDocumentType;
   const editingRecord = docs.find((record) => record.id === editingDocumentId);
-  const typeOptions = documentTypes.map((group) => `<optgroup label="${escapeHTML(group.group)}">${group.types.map((type) => `<option value="${escapeHTML(type)}"${type === selectedType ? " selected" : ""}>${escapeHTML(type)}</option>`).join("")}</optgroup>`).join("");
+  const typeOptions = documentTypes.flatMap((group) => group.types.map((type) => `<option value="${escapeHTML(type)}">${escapeHTML(type)}</option>`)).join("");
+  const isKnownType = documentTypes.some((group) => group.types.includes(selectedType));
   const category = documentCategory(selectedType);
-  const fields = selectedType
+  const fields = isKnownType
     ? `<div class="document-entry-fields">
         <h3 class="section-title">Record details · ${escapeHTML(selectedType)}</h3>
         <div class="document-example"><p>${escapeHTML(documentExamples[category] || documentExamples.other)}</p><button class="text-button" type="button" data-insert-document-example="${escapeHTML(selectedType)}">Use example in search notes</button></div>
@@ -463,7 +484,7 @@ function renderDocuments(order) {
         <div class="document-live-summary" id="documentLiveSummary" aria-live="polite"></div>
         <div class="document-entry-actions"><span class="document-caution">Confirm the recorded image and indexing before relying on this entry.</span><div class="document-entry-buttons">${editingRecord ? '<button class="button button-outline" type="button" data-cancel-document-edit>Cancel</button>' : ""}<button class="button button-primary" type="button" data-save-document="${escapeHTML(selectedType)}">${editingRecord ? "Save document changes" : "＋ Add document to search"}</button></div></div>
       </div>`
-    : '<div class="document-select-hint">Choose a document type to see its relevant entry fields.</div>';
+    : '<div class="document-select-hint">Start typing a document type and choose a suggestion to see relevant entry fields.</div>';
   const records = docs.map((record, index) => {
     const typeCategory = record.category || documentCategory(record.type);
     const displayFields = [
@@ -487,7 +508,9 @@ function renderDocuments(order) {
       <div><strong>Optional combined PDF</strong><span>Choose attachments and optionally include this commitment report.</span></div>
       <button class="button button-outline" type="button" data-open-package>＋ Create PDF package</button>
     </div>
-    <label class="document-type-label">Document type<select id="documentTypeSelect"><option value=""${selectedType ? "" : " selected"}>Select a recorded document…</option>${typeOptions}</select></label>
+    <label class="document-type-label">Document type<input id="documentTypeSelect" type="search" list="documentTypeSuggestions" value="${escapeHTML(selectedType)}" placeholder="Type deed, mortgage, lien…" autocomplete="off" aria-describedby="documentTypeSuggestionHint"></label>
+    <datalist id="documentTypeSuggestions">${typeOptions}</datalist>
+    <p class="document-type-suggestion" id="documentTypeSuggestionHint" aria-live="polite">Start typing to see matching document types.</p>
     ${fields}
     <section class="search-records"><div class="records-heading"><h3 class="section-title">Search record</h3><span class="item-count">${docs.length} ${docs.length === 1 ? "document" : "documents"}</span></div>
       <div class="record-list">${records || '<div class="empty-items"><span>▤</span><strong>No documents recorded</strong><p>Add each relevant recorded instrument or supporting item found during the search.</p></div>'}</div>
@@ -495,7 +518,8 @@ function renderDocuments(order) {
   </div>`;
   const sequence = ++attachmentRenderSequence;
   clearAttachmentUrls();
-  renderAttachmentLists(order, docs, sequence);
+  renderAttachmentLists(order, sequence);
+  updateDocumentTypeSuggestions(selectedType);
   return markup;
 }
 
@@ -582,14 +606,13 @@ function clearAttachmentUrls() {
   attachmentUrls.clear();
 }
 
-async function renderAttachmentLists(order, docs, sequence) {
+async function renderAttachmentLists(order, sequence) {
   try {
-    for (const documentRecord of docs) {
-      const attachments = await getDocumentAttachments(documentRecord.id);
+    const targets = [...document.querySelectorAll("[data-attachments-for]")];
+    for (const target of targets) {
+      const attachmentKey = target.dataset.attachmentsFor;
+      const attachments = await getDocumentAttachments(attachmentKey);
       if (sequence !== attachmentRenderSequence || selectedOrderId !== order.id) return;
-      const target = [...document.querySelectorAll("[data-attachments-for]")]
-        .find((element) => element.dataset.attachmentsFor === documentRecord.id);
-      if (!target) continue;
       if (!attachments.length) {
         target.innerHTML = '<span class="muted-cell">No files attached yet.</span>';
         continue;
@@ -607,6 +630,31 @@ async function renderAttachmentLists(order, docs, sequence) {
   } catch (error) {
     console.error("Could not load document attachments.", error);
     showToast(`Could not load attachments: ${error.message}`);
+  }
+}
+
+function renderSectionAttachmentLists(order) {
+  const sequence = ++attachmentRenderSequence;
+  clearAttachmentUrls();
+  renderAttachmentLists(order, sequence);
+}
+
+function updateDocumentTypeSuggestions(value) {
+  const hint = document.querySelector("#documentTypeSuggestionHint");
+  if (!hint) return;
+  const query = value.trim().toLowerCase();
+  const matchingTypes = documentTypes.flatMap((group) => group.types)
+    .filter((type) => type.toLowerCase().includes(query));
+  const exactType = documentTypes.flatMap((group) => group.types).find((type) => type.toLowerCase() === query);
+  if (exactType) {
+    const category = documentCategory(exactType);
+    hint.textContent = `Suggested review prompt: ${documentExamples[category] || documentExamples.other}`;
+  } else if (query && matchingTypes.length) {
+    hint.textContent = `Matching document types: ${matchingTypes.slice(0, 5).join(" · ")}${matchingTypes.length > 5 ? " · …" : ""}`;
+  } else if (query) {
+    hint.textContent = "No matching document type. Try deed, mortgage, lien, easement, tax, or survey.";
+  } else {
+    hint.textContent = "Start typing to see matching document types.";
   }
 }
 
@@ -636,7 +684,10 @@ async function uploadDocumentFiles(input) {
   }
   input.value = "";
   renderCommitment();
-  if (uploaded) showToast(`${uploaded} file${uploaded === 1 ? "" : "s"} attached to the selected document`);
+  if (uploaded) {
+    const target = input.dataset.uploadFor.startsWith("schedule-") ? "section" : "document";
+    showToast(`${uploaded} file${uploaded === 1 ? "" : "s"} uploaded to this ${target}`);
+  }
 }
 
 function updateDocumentEntrySummary() {
@@ -1099,6 +1150,10 @@ document.querySelectorAll("[data-close-delete]").forEach((button) => button.addE
 }));
 document.querySelector("#confirmDeleteOrder").addEventListener("click", deletePendingOrder);
 document.querySelector("#commitmentFields").addEventListener("input", (event) => {
+  if (event.target.id === "documentTypeSelect") {
+    updateDocumentTypeSuggestions(event.target.value);
+    return;
+  }
   const order = selectedOrder();
   const itemField = event.target.dataset.itemField;
   if (itemField) {
@@ -1125,8 +1180,8 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
     if (editingDocumentId && order?.searchDocuments.find((record) => record.id === editingDocumentId)?.type !== event.target.value) {
       editingDocumentId = null;
     }
-    selectedDocumentType = event.target.value;
-    renderCommitment();
+    selectedDocumentType = event.target.value.trim();
+    window.setTimeout(renderCommitment, 0);
     return;
   }
   if (event.target.dataset.itemField === "category") {

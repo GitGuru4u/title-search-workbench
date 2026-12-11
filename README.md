@@ -11,9 +11,11 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Order workflow status and purchase/refinance/sale transaction types
 - Commitment workspace with property and parcel details, vesting, proposed insured parties and policy amounts
 - Separate Schedule A, Schedule B, Requirements, and Exceptions editor tabs
+- Supporting-file uploads in each Schedule A subsection and both Schedule B parts, stored locally in the browser
 - Add, categorize, edit, and remove requirements and exceptions one at a time
 - Separate Schedule C additional-provision entries with editable sample wording
 - Search-document catalog with grouped deed, mortgage/deed of trust, lien, release, easement, probate, tax, lease, court, and supporting-document types
+- Type-to-search document suggestions with document-specific entry fields and illustrative review prompts
 - Document-type-specific recording, party, amount, dates, and notes fields
 - Upload multiple related files per recorded document (stored in browser-local IndexedDB)
 - Optional single-PDF package with a commitment report and selected PDF/JPG/PNG attachments
