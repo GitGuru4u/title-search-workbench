@@ -32,6 +32,7 @@
       ${reportBlock("Schedule A · Legal description", order.legalDescription)}
       ${reportBlock("Schedule B · Part I · Requirements", itemList(order.requirements))}
       ${reportBlock("Schedule B · Part II · Exceptions", itemList(order.exceptions))}
+      ${reportBlock("Schedule C · Additional provisions", itemList(order.scheduleC))}
       <section class="report-block"><p><b>IMPORTANT:</b> This sample is for workflow demonstration only and is not an insurance commitment, legal instrument, or substitute for an approved underwriter form.</p></section>
     </div>`;
   }

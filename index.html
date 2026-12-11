@@ -46,8 +46,8 @@
           </div>
           <div class="stat-grid" id="statGrid"></div>
           <section class="panel">
-            <div class="panel-heading"><div><h2>Recent title orders</h2><p>Track active searches and commitment preparation.</p></div><button class="text-button" data-view="orders">View all orders <span aria-hidden="true">→</span></button></div>
-            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>PROPERTY</th><th>CLIENT</th><th>SEARCH STATUS</th><th>UPDATED</th><th></th></tr></thead><tbody id="recentOrders"></tbody></table></div>
+            <div class="panel-heading"><div><h2>All title orders</h2><p>Edit, open, or remove an order from your workspace.</p></div><button class="text-button" data-view="orders">Order workspace <span aria-hidden="true">→</span></button></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>PROPERTY</th><th>CLIENT</th><th>SEARCH STATUS</th><th>UPDATED</th><th>ACTIONS</th></tr></thead><tbody id="recentOrders"></tbody></table></div>
           </section>
           <p class="disclaimer">Sample data only. This prototype does not search public records or provide legal advice.</p>
         </section>
@@ -59,7 +59,7 @@
           </div>
           <div class="panel">
             <div class="orders-toolbar"><label class="search-box"><span aria-hidden="true">⌕</span><input id="orderSearch" type="search" placeholder="Search order, property, owner, county…" aria-label="Search title orders"></label><span class="result-count" id="resultCount"></span></div>
-            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>PROPERTY</th><th>CLIENT</th><th>SEARCH STATUS</th><th>UPDATED</th><th></th></tr></thead><tbody id="allOrders"></tbody></table></div>
+            <div class="table-wrap"><table><thead><tr><th>ORDER</th><th>PROPERTY</th><th>CLIENT</th><th>SEARCH STATUS</th><th>UPDATED</th><th>ACTIONS</th></tr></thead><tbody id="allOrders"></tbody></table></div>
           </div>
           <p class="disclaimer">Sample data only. Do not enter real customer, financial, or title information.</p>
         </section>
@@ -74,6 +74,7 @@
             <button class="commitment-tab" type="button" data-section="schedule-b"><span class="tab-index">B</span> Schedule B</button>
             <button class="commitment-tab" type="button" data-section="requirements"><span class="tab-index">B1</span> Requirements</button>
             <button class="commitment-tab" type="button" data-section="exceptions"><span class="tab-index">B2</span> Exceptions</button>
+            <button class="commitment-tab" type="button" data-section="schedule-c"><span class="tab-index">C</span> Schedule C</button>
             <button class="commitment-tab" type="button" data-section="documents"><span class="tab-index">⌕</span> Search documents</button>
             <span class="live-hint"><span class="live-dot"></span> Edits sync live</span>
           </nav>
@@ -95,14 +96,22 @@
 
     <dialog id="newOrderDialog">
       <form id="newOrderForm" class="dialog-form">
-        <div class="dialog-heading"><div><p class="eyebrow">NEW WORK</p><h2>Create title order</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">×</button></div>
-        <p class="subheading">Add a sample order to your local workspace.</p>
+        <div class="dialog-heading"><div><p class="eyebrow" id="orderDialogEyebrow">NEW WORK</p><h2 id="orderDialogTitle">Create title order</h2></div><button class="icon-button" type="button" data-close-dialog aria-label="Close dialog">×</button></div>
+        <p class="subheading" id="orderDialogDescription">Add a sample order to your local workspace.</p>
         <label>Property address <input name="property" required maxlength="160" placeholder="123 Main Street"></label>
         <div class="field-row"><label>County <input name="county" required maxlength="80" placeholder="County"></label><label>State <input name="state" required maxlength="2" placeholder="ST"></label></div>
         <label>Client <input name="client" required maxlength="120" placeholder="Client or firm"></label>
         <label>Current owner (if known) <input name="owner" maxlength="120" placeholder="Name as provided"></label>
         <div class="dialog-actions"><button class="button button-outline" type="button" data-close-dialog>Cancel</button><button class="button button-primary" id="createOrderSubmit" type="submit">Create order</button></div>
       </form>
+    </dialog>
+
+    <dialog id="deleteOrderDialog">
+      <div class="dialog-form">
+        <div class="dialog-heading"><div><p class="eyebrow">REMOVE ORDER</p><h2>Delete this title order?</h2></div><button class="icon-button" type="button" data-close-delete aria-label="Close dialog">×</button></div>
+        <p class="subheading" id="deleteOrderDescription">This permanently removes the order and its locally stored attachments from this browser.</p>
+        <div class="dialog-actions"><button class="button button-outline" type="button" data-close-delete>Keep order</button><button class="button button-danger" id="confirmDeleteOrder" type="button">Delete order</button></div>
+      </div>
     </dialog>
 
     <div id="printReport" aria-hidden="true"></div>

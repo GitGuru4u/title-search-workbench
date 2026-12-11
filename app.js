@@ -1,4 +1,8 @@
 const STORAGE_KEY = "title-desk-orders-v1";
+const ATTACHMENT_DB_NAME = "title-desk-attachments-v1";
+const ATTACHMENT_STORE = "attachments";
+const MAX_ATTACHMENT_SIZE = 25 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_TYPES = ".pdf,.jpg,.jpeg,.png,.tif,.tiff,.doc,.docx,.rtf";
 const previewChannel = "BroadcastChannel" in window ? new BroadcastChannel("title-desk-live-preview") : null;
 
 const sampleOrders = [
@@ -39,6 +43,7 @@ const sampleOrders = [
       { id: "exc-sample-5", category: "CC&Rs / restrictions", text: "Easements, covenants, conditions and restrictions of record." },
       { id: "exc-sample-6", category: "Survey matter", text: "Matters disclosed by an accurate survey." }
     ],
+    scheduleC: [],
     searchDocuments: []
   }
 ];
@@ -119,6 +124,51 @@ const documentFields = {
 
 const requirementCategories = ["Payoff / release", "New conveyance", "Authority / capacity", "Probate / death", "Identity / execution", "Taxes / assessments", "Survey / inspection", "Entity / trust", "Other"];
 const exceptionCategories = ["Taxes / assessments", "Easement / right-of-way", "CC&Rs / restrictions", "Lease / occupancy", "Survey matter", "Mineral / water rights", "Possession / parties in possession", "Other"];
+const scheduleCCategories = ["Additional provision", "Pending matter", "Survey / inspection", "Possession / occupancy", "Other"];
+const lineItemExamples = {
+  requirements: {
+    "Payoff / release": "Obtain and record a duly executed release or satisfaction of the identified instrument, instrument no. [number].",
+    "New conveyance": "Record an executed conveyance from [current owner] to [proposed insured] in the required form.",
+    "Authority / capacity": "Provide evidence satisfactory to the issuing office of [signing authority or legal capacity].",
+    "Probate / death": "Provide the recorded or court-certified documentation establishing authority to convey following [name]'s death.",
+    "Identity / execution": "Provide identity and properly executed documents for each required signing party.",
+    "Taxes / assessments": "Provide evidence that outstanding taxes or assessments affecting the property have been paid or otherwise addressed.",
+    "Survey / inspection": "Provide a current survey or inspection report for review of matters affecting the property.",
+    "Entity / trust": "Provide current entity or trust documentation showing existence and authority of the person signing.",
+    "Other": "Provide [document or information] for review by the issuing office."
+  },
+  exceptions: {
+    "Taxes / assessments": "Taxes and assessments for [tax year], not yet due and payable; subsequent installments and assessments as they become due.",
+    "Easement / right-of-way": "Easement rights in favor of [benefited party], recorded under instrument no. [number], affecting [area/purpose].",
+    "CC&Rs / restrictions": "Covenants, conditions, restrictions, reservations, and easements recorded under instrument no. [number], as amended.",
+    "Lease / occupancy": "Rights of tenants or other parties in possession under unrecorded leases or occupancy agreements, if any.",
+    "Survey matter": "Any encroachment, boundary, area, or other matter that would be disclosed by an accurate survey of the property.",
+    "Mineral / water rights": "Reservations or exceptions of mineral, oil, gas, or water rights appearing in the public records.",
+    "Possession / parties in possession": "Rights or claims of parties in actual possession of the property not shown in the public records.",
+    "Other": "Matter described in instrument no. [number], recorded [date], affecting [portion/right]."
+  },
+  scheduleC: {
+    "Additional provision": "This sample provision is subject to review and approval by the issuing office: [enter approved language].",
+    "Pending matter": "Pending completion or review of [matter], this commitment is subject to the issuing office's written approval.",
+    "Survey / inspection": "Any additional matters disclosed by the survey or inspection dated [date], when reviewed and approved.",
+    "Possession / occupancy": "Confirm the status and rights of each occupant or party in possession before closing.",
+    "Other": "Additional provision for review: [enter description and approved language]."
+  }
+};
+const documentExamples = {
+  deed: "Example only: deed recorded as instrument no. [number] on [date], conveying title from [grantor] to [grantee]. Verify the full recorded instrument and vesting.",
+  mortgage: "Example only: [borrower] granted a [amount] lien to [lender], recorded as instrument no. [number] on [date]. Confirm assignments and releases in the record.",
+  lien: "Example only: [claimant] recorded a lien or judgment for [amount], instrument/case no. [number]. Verify current balance, priority, and any recorded release.",
+  easement: "Example only: [grantor] granted [benefited party] rights for [purpose/area], recorded as instrument no. [number]. Review the legal description and any amendments.",
+  lease: "Example only: [lessor] leased the property to [lessee] for [term], commencing [date]. Review recorded memoranda, amendments, assignments, and termination.",
+  probate: "Example only: [court] appointed [representative] in case no. [number] on [date]. Verify certified orders and authority to act.",
+  tax: "Example only: tax account [number] shows [amount/status] for tax year [year]. Confirm current figures with the taxing authority.",
+  survey: "Example only: [survey type] dated [date] by [surveyor] depicts [finding]. Verify the survey covers the insured parcel and has been reviewed.",
+  ucc: "Example only: UCC filing no. [number] lists [debtor] and [secured party] with collateral described as [collateral]. Confirm jurisdiction and termination status.",
+  court: "Example only: [court] case no. [number] concerns [parties/property]; order dated [date] states [disposition]. Obtain and review the complete court record.",
+  entity: "Example only: [entity/trust] documentation dated [date] identifies [authorized signer] and the scope of signing authority.",
+  other: "Example only: [document] recorded as instrument no. [number] on [date], relating to [property/party/effect]. Verify the original record."
+};
 
 const commitmentSections = [
   {
@@ -164,8 +214,13 @@ let activeView = "dashboard";
 let activeCommitmentSection = "schedule-a";
 let selectedDocumentType = "";
 let editingDocumentId = null;
+let editingOrderId = null;
+let pendingDeleteOrderId = null;
 let selectedOrderId = orders[0]?.id ?? null;
 let toastTimer;
+let attachmentDbPromise;
+let attachmentRenderSequence = 0;
+const attachmentUrls = new Set();
 
 function loadOrders() {
   const saved = localStorage.getItem(STORAGE_KEY);
@@ -201,6 +256,7 @@ function normalizeOrder(order) {
     ...order,
     requirements: normalizeItems(order.requirements, requirementCategories),
     exceptions: normalizeItems(order.exceptions, exceptionCategories),
+    scheduleC: normalizeItems(order.scheduleC, scheduleCCategories),
     searchDocuments: Array.isArray(order.searchDocuments) ? order.searchDocuments : []
   };
 }
@@ -229,7 +285,11 @@ function orderRow(order) {
     <td>${escapeHTML(order.client)}</td>
     <td><span class="status ${statusClass(order.searchStatus)}">${escapeHTML(order.searchStatus)}</span></td>
     <td>${escapeHTML(order.updated)}</td>
-    <td><button class="row-action" data-open-commitment="${escapeHTML(order.id)}">Open →</button></td>
+    <td><div class="order-actions">
+      <button class="row-action" data-edit-order="${escapeHTML(order.id)}">Edit</button>
+      <button class="row-action" data-open-commitment="${escapeHTML(order.id)}">Open →</button>
+      <button class="row-action danger-action" data-delete-order="${escapeHTML(order.id)}">Delete</button>
+    </div></td>
   </tr>`;
 }
 
@@ -238,7 +298,7 @@ function renderOrders() {
   const visible = orders.filter((order) => Object.values(order).some((value) => String(value).toLowerCase().includes(query)));
   document.querySelector("#allOrders").innerHTML = visible.map(orderRow).join("") || '<tr><td colspan="6" class="muted-cell">No title orders match your search.</td></tr>';
   document.querySelector("#resultCount").textContent = `${visible.length} ${visible.length === 1 ? "order" : "orders"}`;
-  document.querySelector("#recentOrders").innerHTML = orders.slice(0, 5).map(orderRow).join("") || '<tr><td colspan="6" class="muted-cell">No title orders yet. Create one to get started.</td></tr>';
+  document.querySelector("#recentOrders").innerHTML = orders.map(orderRow).join("") || '<tr><td colspan="6" class="muted-cell">No title orders yet. Create one to get started.</td></tr>';
   document.querySelector("#orderCount").textContent = String(orders.length);
   renderStats();
 }
@@ -289,6 +349,10 @@ function fieldMarkup([name, label, type, span]) {
 }
 
 function renderCommitment() {
+  if (activeCommitmentSection !== "documents") {
+    attachmentRenderSequence += 1;
+    clearAttachmentUrls();
+  }
   const order = selectedOrder();
   const container = document.querySelector("#commitmentFields");
   if (!order) {
@@ -305,8 +369,9 @@ function renderCommitment() {
   const sectionHeadings = {
     "schedule-a": ["Schedule A", "Order, property, parties, coverage, and legal description."],
     "schedule-b": ["Schedule B", "Review requirements and exceptions for this commitment."],
-    requirements: ["Schedule B · Requirements", "Add and manage each requirement as a separate item."],
-    exceptions: ["Schedule B · Exceptions", "Add and manage each exception as a separate item."],
+    requirements: ["Schedule B · Requirements", "Add, edit, or remove each title requirement individually."],
+    exceptions: ["Schedule B · Exceptions", "Add, edit, or remove each title exception individually."],
+    "schedule-c": ["Schedule C · Additional provisions", "Add individually maintained provisions, pending matters, or notes for office review."],
     documents: ["Search documents", "Record relevant instruments and supporting documents found during the owner search."]
   };
   const [heading, description] = sectionHeadings[activeCommitmentSection];
@@ -320,11 +385,17 @@ function renderCommitment() {
   });
   if (activeCommitmentSection === "documents") {
     container.innerHTML = renderDocuments(order);
+    updateDocumentEntrySummary();
     renderPreview(order);
     return;
   }
   if (activeCommitmentSection === "schedule-b") {
     container.innerHTML = `<div class="commitment-fields schedule-b-overview"><section><h3 class="section-title">Part I · Requirements</h3>${renderLineItems(order, "requirements")}</section><section><h3 class="section-title">Part II · Exceptions</h3>${renderLineItems(order, "exceptions")}</section></div>`;
+    renderPreview(order);
+    return;
+  }
+  if (activeCommitmentSection === "schedule-c") {
+    container.innerHTML = renderLineItems(order, "scheduleC");
     renderPreview(order);
     return;
   }
@@ -339,20 +410,23 @@ function renderCommitment() {
 
 function renderLineItems(order, section) {
   const isRequirement = section === "requirements";
-  const key = isRequirement ? "requirements" : "exceptions";
-  const categories = isRequirement ? requirementCategories : exceptionCategories;
-  const title = isRequirement ? "Requirement" : "Exception";
+  const isException = section === "exceptions";
+  const key = section;
+  const categories = isRequirement ? requirementCategories : isException ? exceptionCategories : scheduleCCategories;
+  const title = isRequirement ? "Requirement" : isException ? "Exception" : "Provision";
   const items = order[key] ?? [];
+  const examples = lineItemExamples[key] ?? {};
   const rows = items.map((item, index) => `<article class="line-item-card" data-item-id="${escapeHTML(item.id)}">
       <div class="line-item-number">${index + 1}</div>
       <div class="line-item-fields">
-        <label>Category<select data-item-field="category" data-item-id="${escapeHTML(item.id)}">${categories.map((category) => `<option${item.category === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}</select></label>
-        <label>${title} details<textarea rows="2" data-item-field="text" data-item-id="${escapeHTML(item.id)}" placeholder="Describe this ${title.toLowerCase()}…">${escapeHTML(item.text)}</textarea></label>
+        <label>Category<select data-item-field="category" data-item-key="${key}" data-item-id="${escapeHTML(item.id)}">${categories.map((category) => `<option${item.category === category ? " selected" : ""}>${escapeHTML(category)}</option>`).join("")}</select></label>
+        <label>${title} details<textarea rows="2" data-item-field="text" data-item-key="${key}" data-item-id="${escapeHTML(item.id)}" placeholder="Describe this ${title.toLowerCase()}…">${escapeHTML(item.text)}</textarea></label>
+        <div class="wording-helper"><p>${escapeHTML(examples[item.category] || examples[categories[0]] || "")}</p><button class="text-button" type="button" data-insert-example="${escapeHTML(item.id)}" data-example-key="${key}">Use sample wording</button></div>
       </div>
-      <button class="remove-item" type="button" data-remove-item="${escapeHTML(item.id)}" aria-label="Remove ${title.toLowerCase()} ${index + 1}">×</button>
+      <button class="remove-item" type="button" data-remove-item="${escapeHTML(item.id)}" data-remove-key="${key}" aria-label="Remove ${title.toLowerCase()} ${index + 1}">×</button>
     </article>`).join("");
   return `<div class="commitment-fields item-editor">
-    <div class="item-editor-intro"><span class="item-count">${items.length} ${items.length === 1 ? title.toLowerCase() : `${title.toLowerCase()}s`}</span><button class="button button-outline add-item-button" type="button" data-add-item="${key}">＋ Add ${title.toLowerCase()}</button></div>
+    <div class="item-editor-intro"><span class="item-count">${items.length} ${items.length === 1 ? title.toLowerCase() : `${title.toLowerCase()}s`} · sample language is illustrative; verify approved wording</span><button class="button button-outline add-item-button" type="button" data-add-item="${key}">＋ Add ${title.toLowerCase()}</button></div>
     <div class="line-item-list">${rows || `<div class="empty-items"><span>＋</span><strong>No ${title.toLowerCase()}s added</strong><p>Add one item at a time; each item can be edited or removed individually.</p></div>`}</div>
   </div>`;
 }
@@ -377,6 +451,7 @@ function renderDocuments(order) {
   const fields = selectedType
     ? `<div class="document-entry-fields">
         <h3 class="section-title">Record details · ${escapeHTML(selectedType)}</h3>
+        <div class="document-example"><p>${escapeHTML(documentExamples[category] || documentExamples.other)}</p><button class="text-button" type="button" data-insert-document-example="${escapeHTML(selectedType)}">Use example in search notes</button></div>
         <div class="form-grid">
           ${documentFieldMarkup(["recordingNumber", "Recording / instrument number", "text", "Book/page or instrument no."], editingRecord?.recordingNumber)}
           ${documentFieldMarkup(["recordingDate", "Recording date", "date"], editingRecord?.recordingDate)}
@@ -385,6 +460,7 @@ function renderDocuments(order) {
           ${(documentFields[category] ?? []).map((field) => documentFieldMarkup(field, editingRecord?.[field[0]])).join("")}
           ${documentFieldMarkup(["notes", "Search notes / findings", "textarea", "Summarize what was found and its apparent relevance."], editingRecord?.notes)}
         </div>
+        <div class="document-live-summary" id="documentLiveSummary" aria-live="polite"></div>
         <div class="document-entry-actions"><span class="document-caution">Confirm the recorded image and indexing before relying on this entry.</span><div class="document-entry-buttons">${editingRecord ? '<button class="button button-outline" type="button" data-cancel-document-edit>Cancel</button>' : ""}<button class="button button-primary" type="button" data-save-document="${escapeHTML(selectedType)}">${editingRecord ? "Save document changes" : "＋ Add document to search"}</button></div></div>
       </div>`
     : '<div class="document-select-hint">Choose a document type to see its relevant entry fields.</div>';
@@ -395,25 +471,186 @@ function renderDocuments(order) {
       ...(documentFields[typeCategory] ?? []).map(([name, label]) => [name, label]), ["notes", "Search notes"]
     ];
     const details = displayFields.filter(([name]) => record[name]).map(([name, label]) => `<span><b>${escapeHTML(label)}</b>${escapeHTML(record[name])}</span>`).join("");
-    return `<article class="record-card">
+    return `<article class="record-card" data-doc-card="${escapeHTML(record.id)}">
       <div class="record-card-top"><div><span class="record-number">RECORD ${index + 1}</span><h4>${escapeHTML(record.type)}</h4></div><div class="record-card-actions"><button class="text-button" type="button" data-edit-document="${escapeHTML(record.id)}">Edit</button><button class="remove-item" type="button" data-remove-document="${escapeHTML(record.id)}" aria-label="Remove ${escapeHTML(record.type)}">×</button></div></div>
       <div class="record-detail-grid">${details || '<span class="muted-cell">No details entered</span>'}</div>
+      <div class="document-attachments" data-attachments-for="${escapeHTML(record.id)}"><span class="muted-cell">Loading attachments…</span></div>
+      <div class="attachment-upload">
+        <input type="file" hidden multiple accept="${ALLOWED_ATTACHMENT_TYPES}" data-upload-for="${escapeHTML(record.id)}">
+        <button class="button button-outline" type="button" data-choose-upload="${escapeHTML(record.id)}">＋ Upload related files</button>
+        <span class="document-caution">PDF, image, or office document · max 25 MB per file · stored in this browser</span>
+      </div>
     </article>`;
   }).join("");
-  return `<div class="commitment-fields document-editor">
+  const markup = `<div class="commitment-fields document-editor">
     <label class="document-type-label">Document type<select id="documentTypeSelect"><option value=""${selectedType ? "" : " selected"}>Select a recorded document…</option>${typeOptions}</select></label>
     ${fields}
     <section class="search-records"><div class="records-heading"><h3 class="section-title">Search record</h3><span class="item-count">${docs.length} ${docs.length === 1 ? "document" : "documents"}</span></div>
       <div class="record-list">${records || '<div class="empty-items"><span>▤</span><strong>No documents recorded</strong><p>Add each relevant recorded instrument or supporting item found during the search.</p></div>'}</div>
     </section>
   </div>`;
+  const sequence = ++attachmentRenderSequence;
+  clearAttachmentUrls();
+  renderAttachmentLists(order, docs, sequence);
+  return markup;
+}
+
+function openAttachmentDatabase() {
+  if (!("indexedDB" in window)) return Promise.reject(new Error("This browser does not support local document storage."));
+  if (attachmentDbPromise) return attachmentDbPromise;
+  attachmentDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(ATTACHMENT_DB_NAME, 1);
+    request.onupgradeneeded = () => {
+      const database = request.result;
+      if (!database.objectStoreNames.contains(ATTACHMENT_STORE)) {
+        const store = database.createObjectStore(ATTACHMENT_STORE, { keyPath: "id" });
+        store.createIndex("orderId", "orderId", { unique: false });
+        store.createIndex("documentId", "documentId", { unique: false });
+      }
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Could not open local attachment storage."));
+  });
+  return attachmentDbPromise;
+}
+
+function attachmentRequest(request) {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error || new Error("Local attachment request failed."));
+  });
+}
+
+async function getDocumentAttachments(documentId) {
+  const database = await openAttachmentDatabase();
+  const transaction = database.transaction(ATTACHMENT_STORE, "readonly");
+  return attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).index("documentId").getAll(documentId));
+}
+
+async function storeAttachment(orderId, documentId, file) {
+  const database = await openAttachmentDatabase();
+  const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
+  const record = {
+    id: `attachment-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    orderId,
+    documentId,
+    name: file.name,
+    type: file.type || "application/octet-stream",
+    size: file.size,
+    uploadedAt: new Date().toISOString(),
+    blob: file
+  };
+  await attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).put(record));
+}
+
+async function deleteAttachmentsByIndex(indexName, key) {
+  const database = await openAttachmentDatabase();
+  const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
+  const store = transaction.objectStore(ATTACHMENT_STORE);
+  const request = store.index(indexName).openCursor(IDBKeyRange.only(key));
+  await new Promise((resolve, reject) => {
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) {
+        resolve();
+        return;
+      }
+      cursor.delete();
+      cursor.continue();
+    };
+    request.onerror = () => reject(request.error || new Error("Could not remove local attachments."));
+    transaction.onabort = () => reject(transaction.error || new Error("Attachment removal was cancelled."));
+  });
+}
+
+async function deleteAttachment(attachmentId) {
+  const database = await openAttachmentDatabase();
+  const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
+  await attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).delete(attachmentId));
+}
+
+function formatFileSize(size) {
+  return size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function clearAttachmentUrls() {
+  for (const url of attachmentUrls) URL.revokeObjectURL(url);
+  attachmentUrls.clear();
+}
+
+async function renderAttachmentLists(order, docs, sequence) {
+  try {
+    for (const documentRecord of docs) {
+      const attachments = await getDocumentAttachments(documentRecord.id);
+      if (sequence !== attachmentRenderSequence || selectedOrderId !== order.id) return;
+      const target = [...document.querySelectorAll("[data-attachments-for]")]
+        .find((element) => element.dataset.attachmentsFor === documentRecord.id);
+      if (!target) continue;
+      if (!attachments.length) {
+        target.innerHTML = '<span class="muted-cell">No files attached yet.</span>';
+        continue;
+      }
+      target.innerHTML = attachments.map((attachment) => {
+        const url = URL.createObjectURL(attachment.blob);
+        attachmentUrls.add(url);
+        return `<div class="attachment-row">
+          <a href="${url}" download="${escapeHTML(attachment.name)}">${escapeHTML(attachment.name)}</a>
+          <span>${formatFileSize(attachment.size)}</span>
+          <button class="text-button danger-action" type="button" data-remove-attachment="${escapeHTML(attachment.id)}">Remove</button>
+        </div>`;
+      }).join("");
+    }
+  } catch (error) {
+    console.error("Could not load document attachments.", error);
+    showToast(`Could not load attachments: ${error.message}`);
+  }
+}
+
+async function uploadDocumentFiles(input) {
+  const order = selectedOrder();
+  const documentId = input.dataset.uploadFor;
+  const files = [...(input.files ?? [])];
+  if (!order || !files.length) return;
+  let uploaded = 0;
+  for (const file of files) {
+    if (file.size > MAX_ATTACHMENT_SIZE) {
+      showToast(`${file.name} is larger than 25 MB and was skipped`);
+      continue;
+    }
+    const extension = file.name.split(".").pop()?.toLowerCase();
+    if (!extension || !ALLOWED_ATTACHMENT_TYPES.split(",").some((type) => type === `.${extension}`)) {
+      showToast(`${file.name} is not an allowed document type`);
+      continue;
+    }
+    try {
+      await storeAttachment(order.id, documentId, file);
+      uploaded += 1;
+    } catch (error) {
+      console.error("Could not save an uploaded document.", error);
+      showToast(`Could not save ${file.name}: ${error.message}`);
+    }
+  }
+  input.value = "";
+  renderCommitment();
+  if (uploaded) showToast(`${uploaded} file${uploaded === 1 ? "" : "s"} attached to the selected document`);
+}
+
+function updateDocumentEntrySummary() {
+  const summary = document.querySelector("#documentLiveSummary");
+  if (!summary) return;
+  const fields = [...document.querySelectorAll("#commitmentFields [name^='document-']")]
+    .map((field) => [field.labels?.[0]?.childNodes[0]?.textContent?.trim() || field.name.replace("document-", ""), field.value.trim()])
+    .filter(([, value]) => value);
+  summary.innerHTML = fields.length
+    ? `<strong>Entry preview</strong><span>${fields.map(([label, value]) => `<b>${escapeHTML(label)}:</b> ${escapeHTML(value)}`).join(" · ")}</span>`
+    : '<span>Enter document details to preview the search entry here.</span>';
 }
 
 function addLineItem(key) {
-  const isRequirement = key === "requirements";
+  const categories = key === "requirements" ? requirementCategories : key === "exceptions" ? exceptionCategories : scheduleCCategories;
   const order = selectedOrder();
   if (!order) return;
-  const item = makeItem("", isRequirement ? requirementCategories[0] : exceptionCategories[0]);
+  const item = makeItem("", categories[0]);
   order[key].push(item);
   renderCommitment();
   [...document.querySelectorAll('#commitmentFields [data-item-field="text"]')]
@@ -439,6 +676,8 @@ function saveSearchDocument(type) {
   }
   editingDocumentId = null;
   selectedDocumentType = "";
+  persistOrders();
+  renderOrders();
   renderCommitment();
   showToast(wasEditing ? `${type} updated` : `${type} added to search record`);
 }
@@ -470,12 +709,28 @@ function createOrder(event) {
   const form = event.currentTarget;
   if (!form.reportValidity()) return;
   const values = Object.fromEntries(new FormData(form).entries());
+  if (editingOrderId) {
+    const order = orders.find((record) => record.id === editingOrderId);
+    if (!order) {
+      showToast("That order no longer exists.");
+      return;
+    }
+    Object.assign(order, values, { updated: "Just now" });
+    persistOrders();
+    form.reset();
+    editingOrderId = null;
+    document.querySelector("#newOrderDialog").close();
+    setOrderDialogMode(false);
+    renderOrders();
+    showToast(`${order.id} updated`);
+    return;
+  }
   const nextNumber = Math.max(1048, ...orders.map((order) => Number(order.id.replace(/\D/g, "")) || 0)) + 1;
   const order = {
     id: `TD-${nextNumber}`, ...values, city: "", parcel: "", buyer: "", lender: "—", loanAmount: "—", ownerPolicyAmount: "—",
     effectiveDate: new Date().toISOString().slice(0, 10), commitmentNumber: `TD-${nextNumber}-C`,
     transactionType: "Purchase", searchStatus: "Search in progress", updated: "Just now", legalDescription: "",
-    requirements: [], exceptions: [], searchDocuments: []
+    requirements: [], exceptions: [], scheduleC: [], searchDocuments: []
   };
   orders.unshift(order);
   selectedOrderId = order.id;
@@ -493,26 +748,100 @@ function openCommitment(orderId) {
   setView("commitment");
 }
 
+function setOrderDialogMode(editing) {
+  document.querySelector("#orderDialogEyebrow").textContent = editing ? "EDIT ORDER" : "NEW WORK";
+  document.querySelector("#orderDialogTitle").textContent = editing ? "Edit title order" : "Create title order";
+  document.querySelector("#orderDialogDescription").textContent = editing
+    ? "Update the basic order details. Use the commitment workspace for all other order fields."
+    : "Add a sample order to your local workspace.";
+  document.querySelector("#createOrderSubmit").textContent = editing ? "Save order" : "Create order";
+}
+
+function openOrderEditor(orderId) {
+  const order = orders.find((record) => record.id === orderId);
+  if (!order) return;
+  editingOrderId = orderId;
+  setOrderDialogMode(true);
+  const form = document.querySelector("#newOrderForm");
+  for (const name of ["property", "county", "state", "client", "owner"]) {
+    form.elements.namedItem(name).value = order[name] ?? "";
+  }
+  document.querySelector("#newOrderDialog").showModal();
+}
+
+function requestOrderDelete(orderId) {
+  const order = orders.find((record) => record.id === orderId);
+  if (!order) return;
+  pendingDeleteOrderId = orderId;
+  document.querySelector("#deleteOrderDescription").textContent =
+    `Delete ${order.id} · ${order.property}? Its locally stored attachments will also be removed from this browser.`;
+  document.querySelector("#deleteOrderDialog").showModal();
+}
+
+async function deletePendingOrder() {
+  const order = orders.find((record) => record.id === pendingDeleteOrderId);
+  if (!order) {
+    document.querySelector("#deleteOrderDialog").close();
+    return;
+  }
+  try {
+    await deleteAttachmentsByIndex("orderId", order.id);
+  } catch (error) {
+    console.error("Could not remove attachments for deleted order.", error);
+    showToast(`Could not delete order: ${error.message}`);
+    return;
+  }
+  orders = orders.filter((record) => record.id !== order.id);
+  if (selectedOrderId === order.id) selectedOrderId = orders[0]?.id ?? null;
+  pendingDeleteOrderId = null;
+  persistOrders();
+  document.querySelector("#deleteOrderDialog").close();
+  renderOrders();
+  if (activeView === "commitment") renderCommitment();
+  showToast(`${order.id} deleted`);
+}
+
 document.querySelectorAll("[data-view]").forEach((button) => button.addEventListener("click", () => setView(button.dataset.view)));
-document.querySelector("#newOrderButton").addEventListener("click", () => document.querySelector("#newOrderDialog").showModal());
-document.querySelector("#newOrderButton2").addEventListener("click", () => document.querySelector("#newOrderDialog").showModal());
+function openNewOrderDialog() {
+  editingOrderId = null;
+  document.querySelector("#newOrderForm").reset();
+  setOrderDialogMode(false);
+  document.querySelector("#newOrderDialog").showModal();
+}
+
+document.querySelector("#newOrderButton").addEventListener("click", openNewOrderDialog);
+document.querySelector("#newOrderButton2").addEventListener("click", openNewOrderDialog);
 document.querySelector("#orderSearch").addEventListener("input", renderOrders);
 document.querySelector("#commitmentForm").addEventListener("submit", saveCommitment);
 document.querySelector("#newOrderForm").addEventListener("submit", createOrder);
-document.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => document.querySelector("#newOrderDialog").close()));
+document.querySelectorAll("[data-close-dialog]").forEach((button) => button.addEventListener("click", () => {
+  document.querySelector("#newOrderDialog").close();
+  editingOrderId = null;
+  document.querySelector("#newOrderForm").reset();
+  setOrderDialogMode(false);
+}));
+document.querySelectorAll("[data-close-delete]").forEach((button) => button.addEventListener("click", () => {
+  pendingDeleteOrderId = null;
+  document.querySelector("#deleteOrderDialog").close();
+}));
+document.querySelector("#confirmDeleteOrder").addEventListener("click", deletePendingOrder);
 document.querySelector("#commitmentFields").addEventListener("input", (event) => {
   const order = selectedOrder();
   const itemField = event.target.dataset.itemField;
   if (itemField) {
     const itemId = event.target.dataset.itemId;
-    for (const key of ["requirements", "exceptions"]) {
-      const item = order?.[key].find((record) => record.id === itemId);
+    const key = event.target.dataset.itemKey;
+    for (const itemKey of key ? [key] : ["requirements", "exceptions", "scheduleC"]) {
+      const item = order?.[itemKey]?.find((record) => record.id === itemId);
       if (item) item[itemField] = event.target.value;
     }
     if (itemField === "text") renderPreview(order);
     return;
   }
-  if (event.target.name?.startsWith("document-")) return;
+  if (event.target.name?.startsWith("document-")) {
+    updateDocumentEntrySummary();
+    return;
+  }
   if (!order || !event.target.name) return;
   order[event.target.name] = event.target.value;
   renderPreview(order);
@@ -530,11 +859,12 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
   if (event.target.dataset.itemField === "category") {
     const order = selectedOrder();
     const itemId = event.target.dataset.itemId;
-    for (const key of ["requirements", "exceptions"]) {
-      const item = order?.[key].find((record) => record.id === itemId);
+    const key = event.target.dataset.itemKey;
+    for (const itemKey of key ? [key] : ["requirements", "exceptions", "scheduleC"]) {
+      const item = order?.[itemKey]?.find((record) => record.id === itemId);
       if (item) item.category = event.target.value;
     }
-    renderPreview(order);
+    renderCommitment();
     return;
   }
   if (event.target.name?.startsWith("document-")) return;
@@ -579,14 +909,42 @@ document.querySelector("#printButton").addEventListener("click", () => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-commitment]");
   if (button) openCommitment(button.dataset.openCommitment);
+  const editOrderButton = event.target.closest("[data-edit-order]");
+  if (editOrderButton) openOrderEditor(editOrderButton.dataset.editOrder);
+  const deleteOrderButton = event.target.closest("[data-delete-order]");
+  if (deleteOrderButton) requestOrderDelete(deleteOrderButton.dataset.deleteOrder);
   const addItemButton = event.target.closest("[data-add-item]");
   if (addItemButton) addLineItem(addItemButton.dataset.addItem);
+  const useExampleButton = event.target.closest("[data-insert-example]");
+  if (useExampleButton) {
+    const order = selectedOrder();
+    const key = useExampleButton.dataset.exampleKey;
+    const item = order?.[key]?.find((record) => record.id === useExampleButton.dataset.insertExample);
+    if (item) {
+      const categoryExamples = lineItemExamples[key] ?? {};
+      const categories = key === "requirements" ? requirementCategories : key === "exceptions" ? exceptionCategories : scheduleCCategories;
+      item.text = categoryExamples[item.category] || categoryExamples[categories[0]] || "";
+      persistOrders();
+      renderCommitment();
+      showToast("Sample wording inserted; review and edit before use");
+    }
+  }
+  const documentExampleButton = event.target.closest("[data-insert-document-example]");
+  if (documentExampleButton) {
+    const notes = document.querySelector('[name="document-notes"]');
+    const category = documentCategory(documentExampleButton.dataset.insertDocumentExample);
+    if (notes) {
+      notes.value = documentExamples[category] || documentExamples.other;
+      notes.dispatchEvent(new Event("input", { bubbles: true }));
+      notes.focus();
+    }
+  }
   const removeItemButton = event.target.closest("[data-remove-item]");
   if (removeItemButton) {
     const order = selectedOrder();
-    for (const key of ["requirements", "exceptions"]) {
-      order[key] = order[key].filter((item) => item.id !== removeItemButton.dataset.removeItem);
-    }
+    const key = removeItemButton.dataset.removeKey;
+    if (order && key) order[key] = order[key].filter((item) => item.id !== removeItemButton.dataset.removeItem);
+    if (order) persistOrders();
     renderCommitment();
   }
   const saveDocumentButton = event.target.closest("[data-save-document]");
@@ -609,13 +967,39 @@ document.addEventListener("click", (event) => {
   const removeDocumentButton = event.target.closest("[data-remove-document]");
   if (removeDocumentButton) {
     const order = selectedOrder();
-    order.searchDocuments = order.searchDocuments.filter((item) => item.id !== removeDocumentButton.dataset.removeDocument);
-    if (editingDocumentId === removeDocumentButton.dataset.removeDocument) {
-      editingDocumentId = null;
-      selectedDocumentType = "";
-    }
-    renderCommitment();
+    deleteAttachmentsByIndex("documentId", removeDocumentButton.dataset.removeDocument).then(() => {
+      order.searchDocuments = order.searchDocuments.filter((item) => item.id !== removeDocumentButton.dataset.removeDocument);
+      if (editingDocumentId === removeDocumentButton.dataset.removeDocument) {
+        editingDocumentId = null;
+        selectedDocumentType = "";
+      }
+      persistOrders();
+      renderCommitment();
+    }).catch((error) => {
+      console.error("Could not remove attachments for document.", error);
+      showToast(`Could not remove document attachments: ${error.message}`);
+    });
   }
+  const uploadButton = event.target.closest("[data-choose-upload]");
+  if (uploadButton) {
+    const input = [...document.querySelectorAll("[data-upload-for]")]
+      .find((element) => element.dataset.uploadFor === uploadButton.dataset.chooseUpload);
+    input?.click();
+  }
+  const removeAttachmentButton = event.target.closest("[data-remove-attachment]");
+  if (removeAttachmentButton) {
+    deleteAttachment(removeAttachmentButton.dataset.removeAttachment).catch((error) => {
+      console.error("Could not remove the attachment.", error);
+      showToast(`Could not remove attachment: ${error.message}`);
+    }).then(() => {
+      attachmentUrls.forEach((url) => URL.revokeObjectURL(url));
+      attachmentUrls.clear();
+      renderCommitment();
+    });
+  }
+});
+document.querySelector("#commitmentFields").addEventListener("change", (event) => {
+  if (event.target.matches("[data-upload-for]")) uploadDocumentFiles(event.target);
 });
 
 renderOrders();
