@@ -145,6 +145,11 @@ th:first-child, td:first-child { padding-left: 20px; }
 .empty-items p { max-width: 290px; margin: 0; font-size: 9px; line-height: 1.6; }
 .schedule-b-overview > section + section { margin-top: 24px; }
 .document-editor { padding-top: 15px; }
+.package-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 16px; padding: 12px 14px; border: 1px solid #dceae3; border-radius: 7px; background: #f5faf6; }
+.package-banner > div { display: grid; gap: 4px; }
+.package-banner strong { color: #355a51; font-size: 10px; }
+.package-banner span { color: #758781; font-size: 9px; line-height: 1.4; }
+.package-banner .button { flex: 0 0 auto; min-height: 32px; font-size: 9px; }
 .document-type-label { max-width: 560px; margin-bottom: 15px; }
 .document-entry-fields { padding: 14px; border: 1px solid #dceae3; border-radius: 8px; background: #f8fbf8; }
 .document-entry-fields .section-title { margin-top: 0; }
@@ -198,6 +203,23 @@ dialog::backdrop { background: #10253280; }
 .dialog-heading h2 { font-size: 18px; }
 .icon-button { border: 0; background: transparent; color: #7f8e93; font-size: 24px; line-height: 20px; }
 .dialog-form > .subheading { margin: 0 0 18px; font-size: 10px; }
+.dialog-form .package-report-option { display: flex; align-items: center; gap: 8px; margin: 0 0 15px; color: #40585c; font-size: 10px; }
+.dialog-form .package-report-option input { display: inline-block; flex: 0 0 auto; width: 15px; height: 15px; margin: 0; accent-color: var(--teal); }
+.package-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-bottom: 7px; border-bottom: 1px solid #e8eeee; color: #40585c; font-size: 10px; }
+.package-list-heading span { color: #84928f; font-size: 8px; }
+.package-files-list { display: grid; max-height: 220px; overflow: auto; margin: 8px 0 10px; }
+.package-file-row { display: flex; align-items: center; gap: 9px; padding: 9px 7px; border-bottom: 1px solid #edf1ef; cursor: pointer; }
+.dialog-form .package-file-row input { flex: 0 0 auto; width: 14px; height: 14px; margin: 0; accent-color: var(--teal); }
+.package-file-info { display: grid; min-width: 0; flex: 1; gap: 3px; }
+.package-file-info strong { overflow: hidden; color: #42575b; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.package-file-info small { color: #899692; font-size: 8px; }
+.package-file-type { flex: 0 0 auto; color: #568276; font-size: 8px; font-weight: 700; }
+.package-file-row.unsupported { background: #fafafa; cursor: not-allowed; }
+.package-file-row.unsupported .package-file-info strong, .package-file-row.unsupported .package-file-type { color: #969f9e; }
+.package-format-note { margin: 8px 0; color: #818e8b; font-size: 8px; line-height: 1.5; }
+.package-status { min-height: 13px; margin: 8px 0; color: #71847d; font-size: 9px; line-height: 1.5; }
+.package-error { margin: 0; color: #a64c40; font-size: 9px; }
+.package-files-list .empty-items { padding: 16px 10px; }
 .dialog-form > label { margin: 13px 0; }
 .field-row { display: grid; grid-template-columns: 1fr 90px; gap: 12px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
@@ -260,6 +282,8 @@ dialog::backdrop { background: #10253280; }
   .wording-helper { grid-column: 1; }
   .line-item-card { grid-template-columns: 24px minmax(0, 1fr) 25px; gap: 7px; padding: 9px; }
   .document-entry-actions { align-items: flex-start; flex-direction: column; }
+  .package-banner { align-items: flex-start; flex-direction: column; }
+  .package-banner .button { width: 100%; }
   .document-example { flex-direction: column; }
   .attachment-upload { align-items: flex-start; flex-direction: column; }
   .form-actions { padding: 12px 14px; }

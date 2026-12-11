@@ -483,6 +483,10 @@ function renderDocuments(order) {
     </article>`;
   }).join("");
   const markup = `<div class="commitment-fields document-editor">
+    <div class="package-banner">
+      <div><strong>Optional combined PDF</strong><span>Choose attachments and optionally include this commitment report.</span></div>
+      <button class="button button-outline" type="button" data-open-package>＋ Create PDF package</button>
+    </div>
     <label class="document-type-label">Document type<select id="documentTypeSelect"><option value=""${selectedType ? "" : " selected"}>Select a recorded document…</option>${typeOptions}</select></label>
     ${fields}
     <section class="search-records"><div class="records-heading"><h3 class="section-title">Search record</h3><span class="item-count">${docs.length} ${docs.length === 1 ? "document" : "documents"}</span></div>
@@ -644,6 +648,263 @@ function updateDocumentEntrySummary() {
   summary.innerHTML = fields.length
     ? `<strong>Entry preview</strong><span>${fields.map(([label, value]) => `<b>${escapeHTML(label)}:</b> ${escapeHTML(value)}`).join(" · ")}</span>`
     : '<span>Enter document details to preview the search entry here.</span>';
+}
+
+function packageFileType(fileName) {
+  const extension = fileName.split(".").pop()?.toLowerCase();
+  if (extension === "pdf") return "pdf";
+  if (extension === "jpg" || extension === "jpeg") return "jpg";
+  if (extension === "png") return "png";
+  return null;
+}
+
+async function openPdfPackageDialog() {
+  const order = selectedOrder();
+  if (!order) {
+    showToast("Select a title order before creating a package");
+    return;
+  }
+  const list = document.querySelector("#packageFilesList");
+  const status = document.querySelector("#packageStatus");
+  const submit = document.querySelector("#buildPdfPackage");
+  list.innerHTML = '<p class="muted-cell">Loading this order’s attachments…</p>';
+  status.textContent = "";
+  submit.disabled = true;
+  document.querySelector("#includePackageReport").checked = true;
+  document.querySelector("#pdfPackageDialog").showModal();
+  try {
+    const manifest = [];
+    for (const record of order.searchDocuments ?? []) {
+      const attachments = await getDocumentAttachments(record.id);
+      for (const attachment of attachments) {
+        manifest.push({ ...attachment, documentType: record.type, packageType: packageFileType(attachment.name) });
+      }
+    }
+    if (selectedOrderId !== order.id) return;
+    list.innerHTML = manifest.length
+      ? manifest.map((file) => `<label class="package-file-row${file.packageType ? "" : " unsupported"}">
+          <input type="checkbox" name="packageAttachment" value="${escapeHTML(file.id)}"${file.packageType ? " checked" : " disabled"}>
+          <span class="package-file-info"><strong>${escapeHTML(file.name)}</strong><small>${escapeHTML(file.documentType)} · ${formatFileSize(file.size)}</small></span>
+          <span class="package-file-type">${file.packageType ? file.packageType.toUpperCase() : "Not supported"}</span>
+        </label>`).join("")
+      : '<div class="empty-items"><span>▤</span><strong>No files attached</strong><p>You can still create a report-only PDF by keeping the report option selected.</p></div>';
+    const supported = manifest.filter((file) => file.packageType).length;
+    const unsupported = manifest.length - supported;
+    document.querySelector("#packageFileCount").textContent =
+      `${supported} supported${unsupported ? ` · ${unsupported} unsupported` : ""}`;
+    status.textContent = unsupported ? `${unsupported} attachment${unsupported === 1 ? "" : "s"} will be skipped because the format can’t be merged here.` : "";
+    updatePackageButton();
+  } catch (error) {
+    console.error("Could not load attachments for PDF package.", error);
+    list.innerHTML = '<p class="package-error">Could not load attachments for this order.</p>';
+    status.textContent = error.message;
+    updatePackageButton();
+  }
+}
+
+function updatePackageButton() {
+  const includeReport = document.querySelector("#includePackageReport").checked;
+  const selectedFiles = document.querySelectorAll('#packageFilesList input[name="packageAttachment"]:checked').length;
+  document.querySelector("#buildPdfPackage").disabled = !includeReport && !selectedFiles;
+}
+
+function pdfSafeText(value) {
+  return String(value ?? "")
+    .replace(/[’‘]/g, "'").replace(/[“”]/g, '"')
+    .replace(/[–—]/g, "-").replace(/…/g, "...")
+    .replace(/[^\x20-\x7E]/g, " ");
+}
+
+function commitmentItemsForPackage(items) {
+  const values = Array.isArray(items) ? items : String(items || "").split(/\r?\n/).map((text) => ({ text }));
+  return values.filter((item) => String(item.text || "").trim())
+    .map((item, index) => `${index + 1}. ${item.category ? `${item.category}: ` : ""}${item.text}`);
+}
+
+async function addCommitmentReportToPdf(pdf, order, library) {
+  const { StandardFonts, rgb } = library;
+  const regular = await pdf.embedFont(StandardFonts.Helvetica);
+  const bold = await pdf.embedFont(StandardFonts.HelveticaBold);
+  const pageSize = [612, 792];
+  const margin = 52;
+  let page;
+  let y;
+
+  const newPage = () => {
+    page = pdf.addPage(pageSize);
+    y = pageSize[1] - margin;
+    return page;
+  };
+  const ensureRoom = (height) => {
+    if (!page || y - height < margin) newPage();
+  };
+  const wrap = (text, font, size, maxWidth) => {
+    const words = pdfSafeText(text).split(/\s+/).filter(Boolean);
+    const lines = [];
+    let line = "";
+    for (const word of words) {
+      const candidate = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(candidate, size) <= maxWidth || !line) line = candidate;
+      else {
+        lines.push(line);
+        line = word;
+      }
+    }
+    if (line) lines.push(line);
+    return lines;
+  };
+  const drawParagraph = (text, { font = regular, size = 10, indent = 0, color = rgb(0.16, 0.23, 0.26), gap = 3 } = {}) => {
+    const maxWidth = pageSize[0] - margin * 2 - indent;
+    const lines = pdfSafeText(text).split(/\r?\n/).flatMap((line) => wrap(line, font, size, maxWidth));
+    for (const line of lines) {
+      ensureRoom(size + gap);
+      page.drawText(line, { x: margin + indent, y, size, font, color });
+      y -= size + gap;
+    }
+  };
+  const drawSection = (title, lines) => {
+    ensureRoom(34);
+    y -= 8;
+    drawParagraph(title.toUpperCase(), { font: bold, size: 10, color: rgb(0.09, 0.37, 0.34), gap: 5 });
+    const content = lines.length ? lines : ["Not provided"];
+    for (const line of content) drawParagraph(line, { indent: 8 });
+  };
+  const reportItems = (items) => commitmentItemsForPackage(items);
+
+  newPage();
+  page.drawText("TITLE DESK", {
+    x: margin, y, size: 19, font: bold, color: rgb(0.09, 0.26, 0.29)
+  });
+  y -= 26;
+  drawParagraph("SAMPLE TITLE COMMITMENT REPORT", { font: bold, size: 13, color: rgb(0.09, 0.26, 0.29), gap: 12 });
+  for (const [label, value] of [
+    ["Commitment", order.commitmentNumber], ["Effective date", order.effectiveDate],
+    ["Transaction", order.transactionType], ["Order status", order.searchStatus],
+    ["Property", order.property], ["City / County / State", [order.city, order.county, order.state].filter(Boolean).join(", ")],
+    ["Parcel / tax ID", order.parcel], ["Client", order.client]
+  ]) drawParagraph(`${label}: ${value || "—"}`, { size: 9, gap: 4 });
+
+  drawSection("Schedule A · Current vesting / record owner", order.owner ? [order.owner] : []);
+  drawSection("Schedule A · Proposed owner-policy insured / amount", [[order.buyer, order.ownerPolicyAmount].filter((value) => value && value !== "—").join(" · ")].filter(Boolean));
+  drawSection("Schedule A · Proposed lender-policy insured / amount", [[order.lender, order.loanAmount].filter((value) => value && value !== "—").join(" · ")].filter(Boolean));
+  drawSection("Schedule A · Legal description", order.legalDescription ? [order.legalDescription] : []);
+  drawSection("Schedule B · Part I · Requirements", reportItems(order.requirements));
+  drawSection("Schedule B · Part II · Exceptions", reportItems(order.exceptions));
+  drawSection("Schedule C · Additional provisions", reportItems(order.scheduleC));
+  y -= 10;
+  drawParagraph("Sample only. This is not an insurance commitment, legal instrument, or substitute for an approved underwriter form.", { font: bold, size: 8 });
+}
+
+async function addAttachmentToPdf(pdf, attachment, library) {
+  const bytes = await attachment.blob.arrayBuffer();
+  const type = packageFileType(attachment.name);
+  if (type === "pdf") {
+    let source;
+    try {
+      source = await library.PDFDocument.load(bytes);
+    } catch (error) {
+      throw new Error(`Could not read ${attachment.name} as a PDF: ${error.message}`);
+    }
+    const copiedPages = await pdf.copyPages(source, source.getPageIndices());
+    copiedPages.forEach((page) => pdf.addPage(page));
+    return;
+  }
+
+  let image;
+  try {
+    image = type === "jpg" ? await pdf.embedJpg(bytes) : await pdf.embedPng(bytes);
+  } catch (error) {
+    throw new Error(`Could not read ${attachment.name} as an image: ${error.message}`);
+  }
+  const page = pdf.addPage([612, 792]);
+  const margin = 42;
+  const heading = `${attachment.documentType}: ${pdfSafeText(attachment.name)}`;
+  const nameFont = await pdf.embedFont(library.StandardFonts.HelveticaBold);
+  const name = heading.length > 95 ? `${heading.slice(0, 92)}...` : heading;
+  page.drawText(name, { x: margin, y: 752, size: 9, font: nameFont, maxWidth: 528 });
+  const bounds = image.scale(1);
+  const scale = Math.min((612 - margin * 2) / bounds.width, (720 - margin * 2) / bounds.height);
+  const width = bounds.width * scale;
+  const height = bounds.height * scale;
+  page.drawImage(image, {
+    x: (612 - width) / 2,
+    y: margin + (700 - height) / 2,
+    width,
+    height
+  });
+}
+
+async function loadPdfLibrary() {
+  if (window.PDFLib) return window.PDFLib;
+  if (!window.pdfLibPromise) {
+    window.pdfLibPromise = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js";
+      script.async = true;
+      script.onload = () => window.PDFLib ? resolve(window.PDFLib) : reject(new Error("PDF library did not initialize."));
+      script.onerror = () => {
+        script.remove();
+        reject(new Error("Could not load the PDF library. Check your internet connection and try again."));
+      };
+      document.head.append(script);
+    });
+  }
+  try {
+    return await window.pdfLibPromise;
+  } catch (error) {
+    window.pdfLibPromise = null;
+    throw error;
+  }
+}
+
+async function createPdfPackage(event) {
+  event.preventDefault();
+  const order = selectedOrder();
+  if (!order) return;
+  const includeReport = document.querySelector("#includePackageReport").checked;
+  const selectedIds = new Set([...document.querySelectorAll('#packageFilesList input[name="packageAttachment"]:checked')].map((input) => input.value));
+  if (!includeReport && !selectedIds.size) {
+    updatePackageButton();
+    return;
+  }
+  const button = document.querySelector("#buildPdfPackage");
+  const status = document.querySelector("#packageStatus");
+  button.disabled = true;
+  button.textContent = "Building package…";
+  status.textContent = "Preparing the selected files in your browser…";
+  try {
+    const library = await loadPdfLibrary();
+    const pdf = await library.PDFDocument.create();
+    pdf.setTitle(`Title package ${order.id}`);
+    pdf.setSubject(`${order.property} - sample title commitment and selected documents`);
+    if (includeReport) await addCommitmentReportToPdf(pdf, order, library);
+    for (const record of order.searchDocuments ?? []) {
+      const attachments = await getDocumentAttachments(record.id);
+      for (const attachment of attachments.sort((first, second) => first.uploadedAt.localeCompare(second.uploadedAt))) {
+        if (selectedIds.has(attachment.id)) {
+          await addAttachmentToPdf(pdf, { ...attachment, documentType: record.type }, library);
+        }
+      }
+    }
+    const bytes = await pdf.save();
+    const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `title-package-${order.id.toLowerCase()}.pdf`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    document.querySelector("#pdfPackageDialog").close();
+    showToast("PDF package created and downloaded");
+  } catch (error) {
+    console.error("Could not create the PDF package.", error);
+    status.textContent = error.message || "Could not create the PDF package.";
+    showToast("PDF package could not be created; review the message in the package dialog.");
+  } finally {
+    button.textContent = "Create PDF package";
+    updatePackageButton();
+  }
 }
 
 function addLineItem(key) {
@@ -909,6 +1170,8 @@ document.querySelector("#printButton").addEventListener("click", () => {
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-commitment]");
   if (button) openCommitment(button.dataset.openCommitment);
+  const packageButton = event.target.closest("[data-open-package]");
+  if (packageButton) openPdfPackageDialog();
   const editOrderButton = event.target.closest("[data-edit-order]");
   if (editOrderButton) openOrderEditor(editOrderButton.dataset.editOrder);
   const deleteOrderButton = event.target.closest("[data-delete-order]");
@@ -1001,6 +1264,12 @@ document.addEventListener("click", (event) => {
 document.querySelector("#commitmentFields").addEventListener("change", (event) => {
   if (event.target.matches("[data-upload-for]")) uploadDocumentFiles(event.target);
 });
+document.querySelector("#pdfPackageForm").addEventListener("submit", createPdfPackage);
+document.querySelector("#packageFilesList").addEventListener("change", updatePackageButton);
+document.querySelector("#includePackageReport").addEventListener("change", updatePackageButton);
+document.querySelectorAll("[data-close-package]").forEach((button) => button.addEventListener("click", () => {
+  document.querySelector("#pdfPackageDialog").close();
+}));
 
 renderOrders();
 previewChannel?.addEventListener("message", (event) => {

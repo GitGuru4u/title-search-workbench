@@ -114,6 +114,19 @@
       </div>
     </dialog>
 
+    <dialog id="pdfPackageDialog">
+      <form id="pdfPackageForm" class="dialog-form">
+        <div class="dialog-heading"><div><p class="eyebrow">OPTIONAL EXPORT</p><h2>Create PDF package</h2></div><button class="icon-button" type="button" data-close-package aria-label="Close dialog">×</button></div>
+        <p class="subheading">Combine the report and selected supported attachments into one PDF. Files stay in this browser.</p>
+        <label class="package-report-option"><input id="includePackageReport" type="checkbox" checked> Include commitment report</label>
+        <div class="package-list-heading"><strong>Attached documents</strong><span id="packageFileCount"></span></div>
+        <div id="packageFilesList" class="package-files-list"><p class="muted-cell">Loading this order’s attachments…</p></div>
+        <p class="package-format-note">Included formats: PDF, JPG/JPEG, PNG. Office files and TIFF are listed but can’t be merged in this static app.</p>
+        <p id="packageStatus" class="package-status" role="status" aria-live="polite"></p>
+        <div class="dialog-actions"><button class="button button-outline" type="button" data-close-package>Cancel</button><button class="button button-primary" id="buildPdfPackage" type="submit">Create PDF package</button></div>
+      </form>
+    </dialog>
+
     <div id="printReport" aria-hidden="true"></div>
     <div class="toast" id="toast" role="status" aria-live="polite"></div>
   </body>

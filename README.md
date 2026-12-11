@@ -14,10 +14,12 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Search-document catalog with grouped deed, mortgage/deed of trust, lien, release, easement, probate, tax, lease, court, and supporting-document types
 - Document-type-specific recording, party, amount, dates, and notes fields
 - Upload multiple related files per recorded document (stored in browser-local IndexedDB)
+- Optional single-PDF package with a commitment report and selected PDF/JPG/PNG attachments
 - Dashboard listing every order with edit and confirmed delete actions
 - Live commitment preview in a separate tab that updates as you type
 - Browser print / Save as PDF from the live preview tab
-- Responsive layout; no build step, package installation, or third-party runtime dependency
+- Responsive layout with no build step or package installation
+- PDF packaging loads the pinned pdf-lib browser bundle from jsDelivr only when the user requests a package; document data remains in-browser
 - Browser-local persistence using `localStorage`
 
 ## Run locally
@@ -35,5 +37,7 @@ This is a front-end demonstration, not a production title plant or closing platf
 The document dropdown is a broad sample catalog, not an exhaustive or jurisdiction-specific search checklist. Recording practices, document names, available indexes, and required searches vary by county, state, transaction, and underwriter. The interface is an original prototype and does not reproduce Qualia's proprietary product or claim feature parity. Example wordings are illustrative prompts only; review and replace them with approved language.
 
 Uploaded files and order details are stored only in this browser profile; they are not encrypted, synced, backed up, or shared. Do not upload real title, customer, financial, or identity documents.
+
+The optional package tool combines the sample commitment report with selected PDF, JPG/JPEG, and PNG files. TIFF and Office documents are listed as unsupported and are not silently included. The browser downloads pdf-lib from jsDelivr on demand to assemble the PDF; uploaded document contents are processed locally and are not sent to the CDN. An internet connection is needed for the first package export.
 
 A production system needs a secure backend, identity and access management, encrypted data and document storage, audit logging, retention controls, and integrations licensed for the relevant jurisdictions and underwriters. GitHub Pages alone cannot provide those protections or capabilities.
