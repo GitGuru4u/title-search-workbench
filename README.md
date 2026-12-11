@@ -9,6 +9,9 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Order workflow status and purchase/refinance/sale transaction types
 - Commitment workspace with property and parcel details, vesting, proposed insured parties and policy amounts
 - Separate Schedule A, Schedule B, Requirements, and Exceptions editor tabs
+- Add, categorize, edit, and remove requirements and exceptions one at a time
+- Search-document catalog with grouped deed, mortgage/deed of trust, lien, release, easement, probate, tax, lease, court, and supporting-document types
+- Document-type-specific recording, party, amount, dates, and notes fields
 - Live commitment preview in a separate tab that updates as you type
 - Browser print / Save as PDF from the live preview tab
 - Responsive layout; no build step, package installation, or third-party runtime dependency
@@ -25,5 +28,7 @@ The included Actions workflow publishes the site on pushes to `main`. In the rep
 ## Important limitations
 
 This is a front-end demonstration, not a production title plant or closing platform. It does not query county/recorder records, verify ownership or liens, calculate premiums, authenticate users, share records across users, or provide access controls, audit trails, encryption-at-rest, backups, or secure document storage. Do not enter real consumer, financial, or title data. The report is illustrative only; it is not a legal instrument or an underwriter-approved commitment form. Confirm jurisdictional and underwriter requirements before using any forms in a real transaction.
+
+The document dropdown is a broad sample catalog, not an exhaustive or jurisdiction-specific search checklist. Recording practices, document names, available indexes, and required searches vary by county, state, transaction, and underwriter. The interface is an original prototype and does not reproduce Qualia's proprietary product or claim feature parity.
 
 A production system needs a secure backend, identity and access management, encrypted data and document storage, audit logging, retention controls, and integrations licensed for the relevant jurisdictions and underwriters. GitHub Pages alone cannot provide those protections or capabilities.
