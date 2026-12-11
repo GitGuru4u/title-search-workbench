@@ -6,35 +6,63 @@
   }
 
   function reportMarkup(order) {
-    const reportBlock = (title, text) => `<section class="report-block"><h3>${title}</h3><p class="${text ? "" : "report-empty"}">${escapeHTML(text || "Not provided")}</p></section>`;
-    const itemList = (items) => {
+    const reportBlock = (title, text) => `<article class="report-block"><h3>${escapeHTML(title)}</h3><p class="${text ? "" : "report-empty"}">${escapeHTML(text || "Not provided")}</p></article>`;
+    const reportListBlock = (title, items) => {
       const entries = (Array.isArray(items) ? items : String(items || "").split(/\r?\n/).filter(Boolean).map((text) => ({ text })))
         .filter((item) => String(item.text || "").trim());
-      if (!entries.length) return "Not provided";
-      return entries.map((item, index) => `${index + 1}. ${item.category ? `${item.category}: ` : ""}${item.text}`).join("\n");
+      const content = entries.length
+        ? `<ol class="report-item-list">${entries.map((item) => `<li>${item.category ? `<strong>${escapeHTML(item.category)}:</strong> ` : ""}${escapeHTML(item.text)}</li>`).join("")}</ol>`
+        : '<p class="report-empty">Not provided</p>';
+      return `<article class="report-block"><h3>${escapeHTML(title)}</h3>${content}</article>`;
     };
-    return `<div class="report-sheet">
-      <div class="report-brand">TITLE DESK</div>
-      <h2 class="report-title">SAMPLE TITLE INSURANCE COMMITMENT</h2>
-      <div class="report-meta">
-        <div><b>Commitment:</b> ${escapeHTML(order.commitmentNumber || "—")}</div>
-        <div><b>Effective date:</b> ${escapeHTML(order.effectiveDate || "—")}</div>
-        <div><b>Transaction:</b> ${escapeHTML(order.transactionType || "—")}</div>
-        <div><b>Order status:</b> ${escapeHTML(order.searchStatus || "—")}</div>
-        <div><b>Property:</b> ${escapeHTML(order.property || "—")}</div>
-        <div><b>County / State:</b> ${escapeHTML(order.county || "—")}, ${escapeHTML(order.state || "—")}</div>
-        <div><b>Parcel / tax ID:</b> ${escapeHTML(order.parcel || "—")}</div>
-        <div><b>Client:</b> ${escapeHTML(order.client || "—")}</div>
-      </div>
-      ${reportBlock("Schedule A · Current vesting / record owner", order.owner)}
-      ${reportBlock("Schedule A · Proposed owner-policy insured / amount", [order.buyer, order.ownerPolicyAmount].filter((value) => value && value !== "—").join(" · "))}
-      ${reportBlock("Schedule A · Proposed lender-policy insured / amount", [order.lender, order.loanAmount].filter((value) => value && value !== "—").join(" · "))}
-      ${reportBlock("Schedule A · Legal description", order.legalDescription)}
-      ${reportBlock("Schedule B · Part I · Requirements", itemList(order.requirements))}
-      ${reportBlock("Schedule B · Part II · Exceptions", itemList(order.exceptions))}
-      ${reportBlock("Schedule C · Additional provisions", itemList(order.scheduleC))}
-      <section class="report-block"><p><b>IMPORTANT:</b> This sample is for workflow demonstration only and is not an insurance commitment, legal instrument, or substitute for an approved underwriter form.</p></section>
-    </div>`;
+    const metaItem = (label, value) => `<div class="report-meta-item"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value || "—")}</strong></div>`;
+    return `<article class="report-sheet">
+      <header class="report-header">
+        <div class="report-header-top">
+          <div class="report-brand-lockup"><span class="report-brand-mark">T</span><div><p class="report-brand">Title Desk</p><span class="report-brand-caption">PROPERTY TITLE SERVICES</span></div></div>
+          <span class="report-draft-tag">ILLUSTRATIVE · DRAFT</span>
+        </div>
+        <div class="report-heading">
+          <p>REAL PROPERTY TITLE INSURANCE</p>
+          <h1 class="report-title">Commitment</h1>
+          <span>Commitment No. ${escapeHTML(order.commitmentNumber || "—")}</span>
+        </div>
+      </header>
+      <section class="report-property-summary">
+        <div class="report-property-main"><span class="report-overline">SUBJECT PROPERTY</span><strong>${escapeHTML(order.property || "Property not provided")}</strong><span>${escapeHTML(order.county || "County not provided")}, ${escapeHTML(order.state || "State not provided")}</span></div>
+        <div class="report-meta">
+          ${metaItem("Effective date", order.effectiveDate)}
+          ${metaItem("Transaction", order.transactionType)}
+          ${metaItem("Order status", order.searchStatus)}
+          ${metaItem("Parcel / tax ID", order.parcel)}
+          ${metaItem("Client / issuing office", order.client)}
+        </div>
+      </section>
+      <section class="report-schedule">
+        <div class="report-schedule-heading"><span class="report-schedule-letter">A</span><div><span class="report-overline">SCHEDULE A</span><h2>Commitment information</h2></div></div>
+        <div class="report-section-grid">
+          ${reportBlock("Current vesting / record owner", order.owner)}
+          ${reportBlock("Proposed owner-policy insured / amount", [order.buyer, order.ownerPolicyAmount].filter((value) => value && value !== "—").join(" · "))}
+          ${reportBlock("Proposed lender-policy insured / amount", [order.lender, order.loanAmount].filter((value) => value && value !== "—").join(" · "))}
+          ${reportBlock("Legal description", order.legalDescription)}
+        </div>
+      </section>
+      <section class="report-schedule">
+        <div class="report-schedule-heading"><span class="report-schedule-letter">B</span><div><span class="report-overline">SCHEDULE B</span><h2>Requirements &amp; exceptions</h2></div></div>
+        <div class="report-section-grid report-two-column">
+          ${reportListBlock("Part I · Requirements", order.requirements)}
+          ${reportListBlock("Part II · Exceptions", order.exceptions)}
+        </div>
+      </section>
+      <section class="report-schedule">
+        <div class="report-schedule-heading"><span class="report-schedule-letter">C</span><div><span class="report-overline">SCHEDULE C</span><h2>Additional provisions</h2></div></div>
+        <div class="report-section-grid">${reportListBlock("Provisions for review", order.scheduleC)}</div>
+      </section>
+      <footer class="report-notice">
+        <span class="report-notice-mark">!</span>
+        <p><strong>Sample document — not for use as an insurance commitment.</strong> This illustrative report is for workflow demonstration only. It is not a legal instrument or a substitute for an approved underwriter form. Verify all information and jurisdictional requirements.</p>
+      </footer>
+    </article>`;
   }
 
   window.TitleDeskReport = Object.freeze({ markup: reportMarkup });

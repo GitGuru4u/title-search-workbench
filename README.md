@@ -22,6 +22,7 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Optional single-PDF package with a commitment report and selected PDF/JPG/PNG attachments
 - Dashboard listing every order with edit and confirmed delete actions
 - Live commitment preview in a separate tab that updates as you type
+- Professionally formatted, color-accented sample commitment report with distinct schedules and a clear draft notice
 - Browser print / Save as PDF from the live preview tab
 - Responsive layout with no build step or package installation
 - PDF packaging loads the pinned pdf-lib browser bundle from jsDelivr only when the user requests a package; document data remains in-browser
