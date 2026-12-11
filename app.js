@@ -1,4 +1,5 @@
 const STORAGE_KEY = "title-desk-orders-v1";
+const previewChannel = "BroadcastChannel" in window ? new BroadcastChannel("title-desk-live-preview") : null;
 
 const sampleOrders = [
   {
@@ -29,6 +30,7 @@ const sampleOrders = [
 
 const commitmentSections = [
   {
+    key: "schedule-a",
     title: "Order & property",
     fields: [
       ["commitmentNumber", "Commitment number", "text"], ["effectiveDate", "Effective date", "date"],
@@ -39,6 +41,7 @@ const commitmentSections = [
     ]
   },
   {
+    key: "schedule-a",
     title: "Schedule A · Parties & coverage",
     fields: [
       ["owner", "Current vesting / record owner", "text", "span-2"], ["buyer", "Proposed owner-policy insured", "text"],
@@ -48,14 +51,17 @@ const commitmentSections = [
     ]
   },
   {
+    key: "schedule-a",
     title: "Schedule A · Legal description",
     fields: [["legalDescription", "Legal description", "textarea", "span-2"]]
   },
   {
+    key: "requirements",
     title: "Schedule B · Requirements (Part I)",
     fields: [["requirements", "Requirements — one item per line", "textarea", "span-2"]]
   },
   {
+    key: "exceptions",
     title: "Schedule B · Exceptions (Part II)",
     fields: [["exceptions", "Exceptions — one item per line", "textarea", "span-2"]]
   }
@@ -63,6 +69,7 @@ const commitmentSections = [
 
 let orders = loadOrders();
 let activeView = "dashboard";
+let activeCommitmentSection = "schedule-a";
 let selectedOrderId = orders[0]?.id ?? null;
 let toastTimer;
 
@@ -172,39 +179,34 @@ function renderCommitment() {
     return;
   }
   document.querySelector("#commitmentSubheading").textContent = `${order.id} · ${order.property} · ${order.county}, ${order.state}`;
-  container.innerHTML = `<div class="commitment-fields">${commitmentSections.map((section) => `<section><h3 class="section-title">${section.title}</h3><div class="form-grid">${section.fields.map(fieldMarkup).join("")}</div></section>`).join("")}</div>`;
+  const visibleSections = commitmentSections.filter((section) =>
+    section.key === activeCommitmentSection ||
+    (activeCommitmentSection === "schedule-b" && section.key !== "schedule-a")
+  );
+  const sectionHeadings = {
+    "schedule-a": ["Schedule A", "Order, property, parties, coverage, and legal description."],
+    "schedule-b": ["Schedule B", "Review requirements and exceptions for this commitment."],
+    requirements: ["Schedule B · Requirements", "Add each requirement as a separate line item."],
+    exceptions: ["Schedule B · Exceptions", "Add each exception as a separate line item."]
+  };
+  const [heading, description] = sectionHeadings[activeCommitmentSection];
+  document.querySelector("#sectionHeading").textContent = heading;
+  document.querySelector("#sectionDescription").textContent = description;
+  document.querySelectorAll(".commitment-tab").forEach((tab) => {
+    const active = tab.dataset.section === activeCommitmentSection;
+    tab.classList.toggle("active", active);
+    if (active) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  });
+  container.innerHTML = `<div class="commitment-fields">${visibleSections.map((section) => `<section><h3 class="section-title">${section.title}</h3><div class="form-grid">${section.fields.map(fieldMarkup).join("")}</div></section>`).join("")}</div>`;
   renderPreview(order);
 }
 
-function reportMarkup(order) {
-  const reportBlock = (title, text) => `<section class="report-block"><h3>${title}</h3><p class="${text ? "" : "report-empty"}">${escapeHTML(text || "Not provided")}</p></section>`;
-  return `<div class="report-sheet">
-    <div class="report-brand">TITLE DESK</div>
-    <h2 class="report-title">SAMPLE TITLE INSURANCE COMMITMENT</h2>
-    <div class="report-meta">
-      <div><b>Commitment:</b> ${escapeHTML(order.commitmentNumber || "—")}</div>
-      <div><b>Effective date:</b> ${escapeHTML(order.effectiveDate || "—")}</div>
-      <div><b>Transaction:</b> ${escapeHTML(order.transactionType || "—")}</div>
-      <div><b>Order status:</b> ${escapeHTML(order.searchStatus || "—")}</div>
-      <div><b>Property:</b> ${escapeHTML(order.property || "—")}</div>
-      <div><b>County / State:</b> ${escapeHTML(order.county || "—")}, ${escapeHTML(order.state || "—")}</div>
-      <div><b>Parcel / tax ID:</b> ${escapeHTML(order.parcel || "—")}</div>
-      <div><b>Client:</b> ${escapeHTML(order.client || "—")}</div>
-    </div>
-    ${reportBlock("Schedule A · Current vesting / record owner", order.owner)}
-    ${reportBlock("Schedule A · Proposed owner-policy insured / amount", [order.buyer, order.ownerPolicyAmount].filter((value) => value && value !== "—").join(" · "))}
-    ${reportBlock("Schedule A · Proposed lender-policy insured / amount", [order.lender, order.loanAmount].filter((value) => value && value !== "—").join(" · "))}
-    ${reportBlock("Schedule A · Legal description", order.legalDescription)}
-    ${reportBlock("Schedule B · Part I · Requirements", order.requirements)}
-    ${reportBlock("Schedule B · Part II · Exceptions", order.exceptions)}
-    <section class="report-block"><p><b>IMPORTANT:</b> This sample is for workflow demonstration only and is not an insurance commitment, legal instrument, or substitute for an approved underwriter form.</p></section>
-  </div>`;
-}
-
 function renderPreview(order) {
-  const markup = reportMarkup(order);
+  const markup = TitleDeskReport.markup(order);
   document.querySelector("#reportPreview").innerHTML = markup;
   document.querySelector("#printReport").innerHTML = markup;
+  previewChannel?.postMessage({ type: "update", order });
 }
 
 function saveCommitment(event) {
@@ -260,12 +262,35 @@ document.querySelector("#commitmentFields").addEventListener("input", (event) =>
   order[event.target.name] = event.target.value;
   renderPreview(order);
 });
+document.querySelectorAll(".commitment-tab").forEach((tab) => tab.addEventListener("click", () => {
+  activeCommitmentSection = tab.dataset.section;
+  document.querySelector("#saveMessage").textContent = "";
+  renderCommitment();
+}));
+document.querySelector("#openPreviewButton").addEventListener("click", () => {
+  const order = selectedOrder();
+  if (!order) {
+    showToast("Create a title order before opening a preview");
+    return;
+  }
+  const previewWindow = window.open(`preview.html#${encodeURIComponent(order.id)}`, "_blank");
+  if (!previewWindow) showToast("Allow pop-ups to open the live preview in a new tab");
+  else {
+    previewWindow.opener = null;
+    previewWindow.focus();
+  }
+});
 document.querySelector("#printButton").addEventListener("click", () => {
   if (!selectedOrder()) {
     showToast("Create a title order before printing a commitment");
     return;
   }
-  window.print();
+  const previewWindow = window.open(`preview.html#${encodeURIComponent(selectedOrderId)}`, "_blank");
+  if (!previewWindow) showToast("Allow pop-ups to open the report before printing");
+  else {
+    previewWindow.opener = null;
+    previewWindow.focus();
+  }
 });
 document.addEventListener("click", (event) => {
   const button = event.target.closest("[data-open-commitment]");
@@ -273,3 +298,9 @@ document.addEventListener("click", (event) => {
 });
 
 renderOrders();
+previewChannel?.addEventListener("message", (event) => {
+  if (event.data?.type === "preview-ready") {
+    const order = orders.find((record) => record.id === event.data.orderId);
+    if (order) previewChannel.postMessage({ type: "update", order });
+  }
+});

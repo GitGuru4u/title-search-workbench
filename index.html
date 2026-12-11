@@ -3,11 +3,12 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#122a3a">
+    <meta name="theme-color" content="#173b46">
     <meta name="description" content="A sample title-search and commitment workflow workbench.">
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <title>Title Desk | Search &amp; Commitments</title>
     <link rel="stylesheet" href="styles.css">
+    <script src="report.js" defer></script>
     <script src="app.js" defer></script>
   </head>
   <body>
@@ -66,16 +67,23 @@
         <section class="view" id="commitmentView">
           <div class="page-heading">
             <div><p class="eyebrow">WORKSPACE / COMMITMENT</p><h1>Commitment workspace</h1><p class="subheading" id="commitmentSubheading">Draft and preview a sample title commitment.</p></div>
-            <button class="button button-outline" id="printButton"><span aria-hidden="true">⤓</span> Print / Save PDF</button>
+            <button class="button button-primary" id="openPreviewButton"><span aria-hidden="true">↗</span> Open live preview</button>
           </div>
+          <nav class="commitment-nav" aria-label="Commitment sections">
+            <button class="commitment-tab active" type="button" data-section="schedule-a" aria-current="page"><span class="tab-index">A</span> Schedule A</button>
+            <button class="commitment-tab" type="button" data-section="schedule-b"><span class="tab-index">B</span> Schedule B</button>
+            <button class="commitment-tab" type="button" data-section="requirements"><span class="tab-index">B1</span> Requirements</button>
+            <button class="commitment-tab" type="button" data-section="exceptions"><span class="tab-index">B2</span> Exceptions</button>
+            <span class="live-hint"><span class="live-dot"></span> Edits sync live</span>
+          </nav>
           <div class="commitment-layout">
             <form class="panel commitment-form" id="commitmentForm">
-              <div class="panel-heading form-heading"><div><h2>Commitment details</h2><p>Enter the information for the sample report.</p></div><span class="draft-pill">LOCAL DRAFT</span></div>
+              <div class="panel-heading form-heading"><div><h2 id="sectionHeading">Schedule A</h2><p id="sectionDescription">Order, property, parties, coverage, and legal description.</p></div><span class="draft-pill">LOCAL DRAFT</span></div>
               <div id="commitmentFields"></div>
-              <div class="form-actions"><span id="saveMessage" role="status"></span><button class="button button-primary" type="submit">Save commitment</button></div>
+              <div class="form-actions"><span id="saveMessage" role="status"></span><button class="button button-primary" type="submit">Save changes</button></div>
             </form>
             <section class="panel report-panel">
-              <div class="panel-heading"><div><h2>Report preview</h2><p>Review before printing.</p></div><span class="preview-pill">PREVIEW</span></div>
+              <div class="panel-heading"><div><h2>Report preview</h2><p>Updates as you edit.</p></div><button class="text-button" type="button" id="printButton">Open report ↗</button></div>
               <div id="reportPreview" class="report-preview"></div>
             </section>
           </div>

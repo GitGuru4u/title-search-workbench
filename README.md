@@ -8,8 +8,9 @@ A static, GitHub Pages–ready prototype for organizing title-search orders and 
 - Searchable title-order list and a form for adding orders
 - Order workflow status and purchase/refinance/sale transaction types
 - Commitment workspace with property and parcel details, vesting, proposed insured parties and policy amounts
-- Schedule A legal description and Schedule B Part I requirements / Part II exceptions
-- Live report preview and browser print / Save as PDF
+- Separate Schedule A, Schedule B, Requirements, and Exceptions editor tabs
+- Live commitment preview in a separate tab that updates as you type
+- Browser print / Save as PDF from the live preview tab
 - Responsive layout; no build step, package installation, or third-party runtime dependency
 - Browser-local persistence using `localStorage`
 

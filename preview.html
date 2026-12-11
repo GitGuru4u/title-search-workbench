@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#173b46">
+    <meta name="description" content="Live sample title commitment preview.">
+    <link rel="icon" href="favicon.svg" type="image/svg+xml">
+    <title>Live commitment preview | Title Desk</title>
+    <link rel="stylesheet" href="styles.css">
+    <script src="report.js" defer></script>
+    <script src="preview.js" defer></script>
+  </head>
+  <body class="preview-page">
+    <header class="topbar">
+      <a class="brand" href="index.html" aria-label="Return to Title Desk">
+        <span class="brand-mark">T</span>
+        <span><strong>Title Desk</strong><small>LIVE COMMITMENT PREVIEW</small></span>
+      </a>
+      <div class="preview-controls">
+        <span class="sync-status" id="syncStatus" role="status"><span class="live-dot"></span> Waiting for editor</span>
+        <button class="button button-outline" id="previewPrint" type="button">Print / Save PDF</button>
+        <a class="button button-primary" href="index.html">← Back to editor</a>
+      </div>
+    </header>
+    <main class="preview-main">
+      <div class="preview-heading">
+        <div><p class="eyebrow">LIVE DOCUMENT</p><h1>Commitment preview</h1><p class="subheading">Changes in the editor appear here automatically.</p></div>
+        <span class="preview-state" id="previewState">Connecting…</span>
+      </div>
+      <div id="previewDocument" class="preview-document" aria-live="polite">
+        <div class="preview-empty"><span class="empty-icon">↗</span><h2>Waiting for your commitment</h2><p>Keep this tab open while you edit. Your report will update as you type.</p></div>
+      </div>
+      <p class="disclaimer">Sample data only. This preview is illustrative and not an underwriter-approved form or legal instrument.</p>
+    </main>
+  </body>
+</html>
