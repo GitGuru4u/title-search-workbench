@@ -1,2 +1,28 @@
-# title-search-workbench
-GitHub Pages prototype for title-search and commitment workflow management
+# Title Desk
+
+A static, GitHub Pages–ready prototype for organizing title-search orders and preparing a sample commitment report. It is an original workflow demo, not a copy of Qualia or Resware.
+
+## Included
+
+- Dashboard with open-order, search, review, and commitment-ready counts
+- Searchable title-order list and a form for adding orders
+- Order workflow status and purchase/refinance/sale transaction types
+- Commitment workspace with property and parcel details, vesting, proposed insured parties and policy amounts
+- Schedule A legal description and Schedule B Part I requirements / Part II exceptions
+- Live report preview and browser print / Save as PDF
+- Responsive layout; no build step, package installation, or third-party runtime dependency
+- Browser-local persistence using `localStorage`
+
+## Run locally
+
+Open `index.html` in a modern browser, or serve this directory with any static file server. Changes are saved only in the current browser profile. Use the browser's site-data settings to clear local demo data and restore the sample orders.
+
+## Publish with GitHub Pages
+
+The included Actions workflow publishes the site on pushes to `main`. In the repository, open **Settings → Pages** and select **GitHub Actions** as the build and deployment source if it is not already selected. After the first successful workflow run, the site URL appears in the Pages settings.
+
+## Important limitations
+
+This is a front-end demonstration, not a production title plant or closing platform. It does not query county/recorder records, verify ownership or liens, calculate premiums, authenticate users, share records across users, or provide access controls, audit trails, encryption-at-rest, backups, or secure document storage. Do not enter real consumer, financial, or title data. The report is illustrative only; it is not a legal instrument or an underwriter-approved commitment form. Confirm jurisdictional and underwriter requirements before using any forms in a real transaction.
+
+A production system needs a secure backend, identity and access management, encrypted data and document storage, audit logging, retention controls, and integrations licensed for the relevant jurisdictions and underwriters. GitHub Pages alone cannot provide those protections or capabilities.
