@@ -1,0 +1,9 @@
+{
+  "name": "title-desk",
+  "version": "1.1.0",
+  "description": "Title Desk workbench with a shared, live-syncing server (no dependencies).",
+  "private": true,
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
