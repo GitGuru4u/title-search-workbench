@@ -323,9 +323,3 @@ dialog::backdrop { background: #10253280; }
 .report-document { margin: 0 0 8px; padding: 6px 8px; border-left: 2px solid #c9d3d4; }
 .report-files { color: #2a5b56; font-size: .92em; }
 .report-files b { font-weight: 700; }
-
-.sync-badge { color: #cfe3e0; font-size: 9px; font-weight: 700; letter-spacing: .6px; border-radius: 20px; padding: 6px 10px; background: #2a5360; white-space: nowrap; }
-.sync-badge[data-state="live"] { background: #1d6b57; color: #e6fff6; }
-.sync-badge[data-state="saving"] { background: #4a6a74; }
-.sync-badge[data-state="offline"], .sync-badge[data-state="error"] { background: #8a4b1f; color: #fff1e6; }
-@media (max-width: 760px) { .sync-badge { font-size: 8px; padding: 5px 8px; } }
