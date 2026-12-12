@@ -215,6 +215,7 @@ let activeCommitmentSection = "schedule-a";
 let selectedDocumentType = "";
 let editingDocumentId = null;
 let draftDocumentId = null;
+let draftDocumentValues = {};
 let editingOrderId = null;
 let pendingDeleteOrderId = null;
 let selectedOrderId = orders[0]?.id ?? null;
@@ -258,12 +259,210 @@ function normalizeOrder(order) {
     requirements: normalizeItems(order.requirements, requirementCategories),
     exceptions: normalizeItems(order.exceptions, exceptionCategories),
     scheduleC: normalizeItems(order.scheduleC, scheduleCCategories),
-    searchDocuments: Array.isArray(order.searchDocuments) ? order.searchDocuments : []
+    searchDocuments: Array.isArray(order.searchDocuments) ? order.searchDocuments : [],
+    attachmentFiles: order.attachmentFiles && typeof order.attachmentFiles === "object" ? order.attachmentFiles : {}
   };
 }
 
 function persistOrders() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(orders));
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(orders)); } catch (error) { console.error("Could not cache orders locally.", error); }
+  if (TitleDeskSync.serverMode) pushChanges();
+}
+
+// ---- shared (server) sync -------------------------------------------------------------
+const syncedSnapshots = new Map(); // order id -> JSON last known to be on the server
+let pushQueue = Promise.resolve();
+let pendingRemoteRender = false;
+
+function syncableJson(order) {
+  const { attachmentFiles, rev, createdSeq, ...rest } = order; // server owns these three
+  return JSON.stringify(rest);
+}
+
+function setSyncStatus(state) {
+  const badge = document.querySelector("#syncBadge");
+  const note = document.querySelector("#syncNote");
+  const labels = {
+    live: ["Shared · live", "Shared workspace", "Changes sync to everyone using this site."],
+    saving: ["Saving…", "Shared workspace", "Saving your changes to the server."],
+    offline: ["Offline · retrying", "Connection lost", "Your edits are kept here and will sync when reconnected."],
+    error: ["Sync problem", "Could not save", "Your edits are still in this browser. Check the connection."],
+    local: ["Local only · not shared", "Demo workspace", "Changes stay in this browser."]
+  };
+  const [text, title, detail] = labels[state] || labels.local;
+  if (badge) { badge.textContent = text; badge.dataset.state = state; }
+  if (note) note.innerHTML = `${title}<br><small>${detail}</small>`;
+}
+
+function pushChanges() {
+  pushQueue = pushQueue.then(async () => {
+    try {
+      for (const order of [...orders]) {
+        const json = syncableJson(order);
+        if (syncedSnapshots.get(order.id) === json) continue;
+        setSyncStatus("saving");
+        const isNew = !syncedSnapshots.has(order.id);
+        let saved;
+        try {
+          saved = await TitleDeskSync.putOrder(order, { createOnly: isNew });
+        } catch (error) {
+          if (error.status !== 409) throw error;
+          await renumberOrder(order); // another person created the same order number first
+          continue;
+        }
+        syncedSnapshots.set(order.id, json);
+        order.createdSeq = saved.createdSeq;
+        order.rev = saved.rev;
+      }
+      for (const id of [...syncedSnapshots.keys()]) {
+        if (orders.some((order) => order.id === id)) continue;
+        await TitleDeskSync.deleteOrder(id);
+        syncedSnapshots.delete(id);
+      }
+      setSyncStatus("live");
+    } catch (error) {
+      console.error("Could not sync with the server.", error);
+      setSyncStatus("error");
+      window.setTimeout(pushChanges, 5000);
+    }
+  });
+}
+
+async function renumberOrder(order) {
+  const remote = await TitleDeskSync.fetchOrders();
+  const taken = [...remote, ...orders].map((record) => Number(String(record.id).replace(/\D/g, "")) || 0);
+  const number = Math.max(1048, ...taken) + 1;
+  const wasSelected = selectedOrderId === order.id;
+  order.id = `TD-${number}`;
+  order.commitmentNumber = `TD-${number}-C`;
+  if (wasSelected) selectedOrderId = order.id;
+  renderOrders();
+  if (activeView === "commitment") renderCommitment();
+  showToast(`That order number was taken by someone else — this order is now ${order.id}`);
+  persistOrders();
+}
+
+function typingInCommitment() {
+  const active = document.activeElement;
+  return Boolean(active?.closest?.("#commitmentFields") && active.matches("input, textarea, select"));
+}
+
+function applyRemoteOrder(remote) {
+  const incoming = normalizeOrder(remote);
+  const local = orders.find((order) => order.id === incoming.id);
+  if (!local) {
+    orders.push(incoming);
+    orders.sort((first, second) => (second.createdSeq || 0) - (first.createdSeq || 0));
+    syncedSnapshots.set(incoming.id, syncableJson(incoming));
+    if (!selectedOrderId) selectedOrderId = incoming.id;
+    renderOrders();
+    return;
+  }
+  // Keep anything this person changed but has not pushed yet; take everything else from the server.
+  const base = JSON.parse(syncedSnapshots.get(incoming.id) || "{}");
+  let keptLocal = false;
+  for (const key of new Set([...Object.keys(incoming), ...Object.keys(local)])) {
+    if (key === "attachmentFiles" || key === "rev" || key === "createdSeq") { local[key] = incoming[key]; continue; }
+    if (JSON.stringify(local[key]) !== JSON.stringify(base[key])) { keptLocal = true; continue; }
+    if (key in incoming) local[key] = incoming[key]; else delete local[key];
+  }
+  syncedSnapshots.set(incoming.id, syncableJson(incoming));
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(orders)); } catch { /* cache only */ }
+  if (keptLocal) persistSoon();
+  renderOrders();
+  if (selectedOrderId !== local.id || activeView !== "commitment") return;
+  if (!typingInCommitment()) { renderCommitment(); return; }
+  // Don't steal focus while someone is typing: refresh the other plain fields and the report only.
+  const focused = document.activeElement;
+  for (const field of document.querySelectorAll("#commitmentFields [name]")) {
+    if (field === focused || field.name.startsWith("document-") || !(field.name in local)) continue;
+    if (field.value !== String(local[field.name] ?? "")) field.value = local[field.name] ?? "";
+  }
+  pendingRemoteRender = true;
+  renderPreview(local);
+}
+
+function applyRemoteDelete(id) {
+  syncedSnapshots.delete(id);
+  if (!orders.some((order) => order.id === id)) return;
+  orders = orders.filter((order) => order.id !== id);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(orders)); } catch { /* cache only */ }
+  const wasSelected = selectedOrderId === id;
+  if (wasSelected) selectedOrderId = orders[0]?.id ?? null;
+  renderOrders();
+  if (wasSelected) {
+    showToast(`${id} was deleted by someone else`);
+    if (activeView === "commitment") renderCommitment();
+  }
+}
+
+function applyRemoteFiles(orderId, attachmentFiles) {
+  const order = orders.find((record) => record.id === orderId);
+  if (!order) return;
+  order.attachmentFiles = attachmentFiles || {};
+  if (selectedOrderId !== orderId || activeView !== "commitment") return;
+  renderPreview(order);
+  if (!typingInCommitment()) renderSectionAttachmentLists(order);
+}
+
+async function loadSharedOrders() {
+  const remote = await TitleDeskSync.fetchOrders();
+  const selected = selectedOrderId;
+  orders = remote.map(normalizeOrder);
+  syncedSnapshots.clear();
+  orders.forEach((order) => syncedSnapshots.set(order.id, syncableJson(order)));
+  selectedOrderId = orders.some((order) => order.id === selected) ? selected : (orders[0]?.id ?? null);
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(orders)); } catch { /* cache only */ }
+  renderOrders();
+  if (activeView === "commitment") renderCommitment();
+}
+
+async function migrateLocalDataToServer() {
+  // First person to connect: copy this browser's orders (and uploaded files) up to the shared server.
+  const local = [...orders].reverse(); // oldest first so "newest first" ordering is preserved
+  for (const order of local) {
+    const saved = await TitleDeskSync.putOrder(order);
+    syncedSnapshots.set(order.id, syncableJson(order));
+    order.createdSeq = saved.createdSeq;
+  }
+  try {
+    const database = await openLocalAttachmentDatabase();
+    const all = await attachmentRequest(database.transaction(ATTACHMENT_STORE, "readonly").objectStore(ATTACHMENT_STORE).getAll());
+    for (const record of all) {
+      if (!orders.some((order) => order.id === record.orderId)) continue;
+      await TitleDeskSync.uploadFile(record.orderId, record.documentId, new File([record.blob], record.name, { type: record.type }));
+    }
+  } catch (error) {
+    console.error("Could not copy local attachments to the server.", error);
+  }
+}
+
+async function startSharedMode() {
+  if (!(await TitleDeskSync.init())) { setSyncStatus("local"); return; }
+  try {
+    const remote = await TitleDeskSync.fetchOrders();
+    if (!remote.length && orders.length) await migrateLocalDataToServer();
+    await loadSharedOrders();
+    setSyncStatus("live");
+    TitleDeskSync.subscribe({
+      order: applyRemoteOrder,
+      delete: applyRemoteDelete,
+      files: applyRemoteFiles,
+      status: (state) => setSyncStatus(state),
+      reconnect: () => loadSharedOrders().catch((error) => console.error("Could not refresh after reconnecting.", error))
+    });
+    document.addEventListener("focusout", () => window.setTimeout(() => {
+      if (pendingRemoteRender && !typingInCommitment()) {
+        pendingRemoteRender = false;
+        if (activeView === "commitment") renderCommitment();
+      }
+    }, 0));
+  } catch (error) {
+    console.error("Could not connect to the shared server; staying in local mode.", error);
+    TitleDeskSync.serverMode = false;
+    setSyncStatus("local");
+    showToast("Shared server unreachable — working locally in this browser");
+  }
 }
 
 function escapeHTML(value) {
@@ -350,6 +549,12 @@ function fieldMarkup([name, label, type, span]) {
 }
 
 function renderCommitment() {
+  renderCommitmentView();
+  const current = selectedOrder();
+  if (current) syncAttachmentMeta(current);
+}
+
+function renderCommitmentView() {
   if (activeCommitmentSection !== "documents") {
     attachmentRenderSequence += 1;
     clearAttachmentUrls();
@@ -468,6 +673,7 @@ function renderDocuments(order) {
   const docs = order.searchDocuments ?? [];
   const selectedType = selectedDocumentType;
   const editingRecord = docs.find((record) => record.id === editingDocumentId);
+  const valueFor = (name) => (editingRecord ? editingRecord[name] : draftDocumentValues[name]);
   const attachmentId = editingRecord?.id || draftDocumentId;
   const typeOptions = documentTypes.flatMap((group) => group.types.map((type) => `<option value="${escapeHTML(type)}">${escapeHTML(type)}</option>`)).join("");
   const isKnownType = documentTypes.some((group) => group.types.includes(selectedType));
@@ -477,12 +683,12 @@ function renderDocuments(order) {
         <h3 class="section-title">Record details · ${escapeHTML(selectedType)}</h3>
         <div class="document-example"><p>${escapeHTML(documentExamples[category] || documentExamples.other)}</p><button class="text-button" type="button" data-insert-document-example="${escapeHTML(selectedType)}">Use example in search notes</button></div>
         <div class="form-grid">
-          ${documentFieldMarkup(["recordingNumber", "Recording / instrument number", "text", "Book/page or instrument no."], editingRecord?.recordingNumber)}
-          ${documentFieldMarkup(["recordingDate", "Recording date", "date"], editingRecord?.recordingDate)}
-          ${documentFieldMarkup(["county", "Recording county", "text", order.county || "County"], editingRecord?.county)}
-          ${documentFieldMarkup(["state", "State", "text", order.state || "ST"], editingRecord?.state)}
-          ${(documentFields[category] ?? []).map((field) => documentFieldMarkup(field, editingRecord?.[field[0]])).join("")}
-          ${documentFieldMarkup(["notes", "Search notes / findings", "textarea", "Summarize what was found and its apparent relevance."], editingRecord?.notes)}
+          ${documentFieldMarkup(["recordingNumber", "Recording / instrument number", "text", "Book/page or instrument no."], valueFor("recordingNumber"))}
+          ${documentFieldMarkup(["recordingDate", "Recording date", "date"], valueFor("recordingDate"))}
+          ${documentFieldMarkup(["county", "Recording county", "text", order.county || "County"], valueFor("county"))}
+          ${documentFieldMarkup(["state", "State", "text", order.state || "ST"], valueFor("state"))}
+          ${(documentFields[category] ?? []).map((field) => documentFieldMarkup(field, valueFor(field[0]))).join("")}
+          ${documentFieldMarkup(["notes", "Search notes / findings", "textarea", "Summarize what was found and its apparent relevance."], valueFor("notes"))}
         </div>
         <div class="document-live-summary" id="documentLiveSummary" aria-live="polite"></div>
         ${renderSectionAttachments(attachmentId, `${selectedType} document`)}
@@ -524,6 +730,8 @@ function renderDocuments(order) {
   return markup;
 }
 
+function openLocalAttachmentDatabase() { return openAttachmentDatabase(); }
+
 function openAttachmentDatabase() {
   if (!("indexedDB" in window)) return Promise.reject(new Error("This browser does not support local document storage."));
   if (attachmentDbPromise) return attachmentDbPromise;
@@ -551,12 +759,27 @@ function attachmentRequest(request) {
 }
 
 async function getDocumentAttachments(documentId) {
+  if (TitleDeskSync.serverMode) {
+    const list = await TitleDeskSync.listFiles({ documentId });
+    return list.map((meta) => {
+      const url = TitleDeskSync.fileUrl(meta.id);
+      return { ...meta, url, blob: { arrayBuffer: async () => {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`Could not download ${meta.name}.`);
+        return response.arrayBuffer();
+      } } };
+    });
+  }
   const database = await openAttachmentDatabase();
   const transaction = database.transaction(ATTACHMENT_STORE, "readonly");
   return attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).index("documentId").getAll(documentId));
 }
 
 async function storeAttachment(orderId, documentId, file) {
+  if (TitleDeskSync.serverMode) {
+    await TitleDeskSync.uploadFile(orderId, documentId, file);
+    return;
+  }
   const database = await openAttachmentDatabase();
   const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
   const record = {
@@ -573,6 +796,10 @@ async function storeAttachment(orderId, documentId, file) {
 }
 
 async function deleteAttachmentsByIndex(indexName, key) {
+  if (TitleDeskSync.serverMode) {
+    await TitleDeskSync.deleteFiles({ [indexName]: key });
+    return;
+  }
   const database = await openAttachmentDatabase();
   const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
   const store = transaction.objectStore(ATTACHMENT_STORE);
@@ -593,6 +820,10 @@ async function deleteAttachmentsByIndex(indexName, key) {
 }
 
 async function deleteAttachment(attachmentId) {
+  if (TitleDeskSync.serverMode) {
+    await TitleDeskSync.deleteFile(attachmentId);
+    return;
+  }
   const database = await openAttachmentDatabase();
   const transaction = database.transaction(ATTACHMENT_STORE, "readwrite");
   await attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).delete(attachmentId));
@@ -619,8 +850,8 @@ async function renderAttachmentLists(order, sequence) {
         continue;
       }
       target.innerHTML = attachments.map((attachment) => {
-        const url = URL.createObjectURL(attachment.blob);
-        attachmentUrls.add(url);
+        const url = attachment.url || URL.createObjectURL(attachment.blob);
+        if (!attachment.url) attachmentUrls.add(url);
         return `<div class="attachment-row">
           <a href="${url}" download="${escapeHTML(attachment.name)}">${escapeHTML(attachment.name)}</a>
           <span>${formatFileSize(attachment.size)}</span>
@@ -843,6 +1074,15 @@ async function addCommitmentReportToPdf(pdf, order, library) {
   drawSection("Schedule B · Part I · Requirements", reportItems(order.requirements));
   drawSection("Schedule B · Part II · Exceptions", reportItems(order.exceptions));
   drawSection("Schedule C · Additional provisions", reportItems(order.scheduleC));
+  const labels = documentFieldLabels();
+  const docLines = (order.searchDocuments || []).map((record, index) => {
+    const details = Object.entries(record)
+      .filter(([name, value]) => !["id", "type", "category"].includes(name) && String(value || "").trim())
+      .map(([name, value]) => `${labels[name] || name}: ${value}`).join(" | ");
+    const files = (order.attachmentFiles?.[record.id] || []).map((file) => file.name).join("; ");
+    return `${index + 1}. ${record.type}${details ? ` - ${details}` : ""}${files ? ` [Files: ${files}]` : ""}`;
+  });
+  drawSection("Search documents", docLines);
   y -= 10;
   drawParagraph("Sample only. This is not an insurance commitment, legal instrument, or substitute for an approved underwriter form.", { font: bold, size: 8 });
 }
@@ -1001,6 +1241,7 @@ function saveSearchDocument(type) {
   }
   editingDocumentId = null;
   draftDocumentId = null;
+  draftDocumentValues = {};
   selectedDocumentType = "";
   persistOrders();
   renderOrders();
@@ -1008,11 +1249,58 @@ function saveSearchDocument(type) {
   showToast(wasEditing ? `${type} updated` : `${type} added to search record`);
 }
 
+const baseDocumentLabels = { recordingNumber: "Instrument #", recordingDate: "Recording date", county: "County", state: "State", notes: "Search notes" };
+
+function documentFieldLabels() {
+  const labels = { ...baseDocumentLabels };
+  for (const fields of Object.values(documentFields)) for (const [name, label] of fields) labels[name] = label;
+  return labels;
+}
+
+function currentDraftDocument() {
+  if (activeCommitmentSection !== "documents" || editingDocumentId) return null;
+  if (!draftDocumentId || !documentTypes.some((group) => group.types.includes(selectedDocumentType))) return null;
+  const fields = Object.fromEntries([...document.querySelectorAll("#commitmentFields [name^='document-']")]
+    .map((field) => [field.name.replace(/^document-/, ""), field.value.trim()]));
+  return { id: draftDocumentId, type: selectedDocumentType, ...fields };
+}
+
+function reportOrder(order) {
+  return { ...order, draftDocument: currentDraftDocument(), documentFieldLabels: documentFieldLabels() };
+}
+
 function renderPreview(order) {
-  const markup = TitleDeskReport.markup(order);
+  const view = reportOrder(order);
+  const markup = TitleDeskReport.markup(view);
   document.querySelector("#reportPreview").innerHTML = markup;
   document.querySelector("#printReport").innerHTML = markup;
-  previewChannel?.postMessage({ type: "update", order });
+  previewChannel?.postMessage({ type: "update", order: view });
+}
+
+let persistTimer;
+function persistSoon() {
+  window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(persistOrders, 250);
+}
+
+async function syncAttachmentMeta(order) {
+  if (TitleDeskSync.serverMode) return; // the server keeps attachmentFiles current and pushes changes
+  try {
+    const database = await openAttachmentDatabase();
+    const transaction = database.transaction(ATTACHMENT_STORE, "readonly");
+    const all = await attachmentRequest(transaction.objectStore(ATTACHMENT_STORE).index("orderId").getAll(order.id));
+    const map = {};
+    for (const file of all.sort((first, second) => first.uploadedAt.localeCompare(second.uploadedAt))) {
+      (map[file.documentId] ||= []).push({ name: file.name, size: file.size });
+    }
+    if (JSON.stringify(map) !== JSON.stringify(order.attachmentFiles || {})) {
+      order.attachmentFiles = map;
+      persistOrders();
+      if (selectedOrderId === order.id) renderPreview(order);
+    }
+  } catch (error) {
+    console.error("Could not read attachment list for the report.", error);
+  }
 }
 
 function saveCommitment(event) {
@@ -1165,16 +1453,19 @@ document.querySelector("#commitmentFields").addEventListener("input", (event) =>
       const item = order?.[itemKey]?.find((record) => record.id === itemId);
       if (item) item[itemField] = event.target.value;
     }
-    if (itemField === "text") renderPreview(order);
+    if (itemField === "text") { renderPreview(order); persistSoon(); }
     return;
   }
   if (event.target.name?.startsWith("document-")) {
+    draftDocumentValues[event.target.name.replace(/^document-/, "")] = event.target.value;
     updateDocumentEntrySummary();
+    if (order) renderPreview(order);
     return;
   }
   if (!order || !event.target.name) return;
   order[event.target.name] = event.target.value;
   renderPreview(order);
+  persistSoon();
 });
 document.querySelector("#commitmentFields").addEventListener("change", (event) => {
   if (event.target.id === "documentTypeSelect") {
@@ -1183,6 +1474,7 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
       editingDocumentId = null;
       draftDocumentId = null;
     }
+    if (event.target.value.trim() !== selectedDocumentType) draftDocumentValues = {};
     selectedDocumentType = event.target.value.trim();
     if (selectedDocumentType && !editingDocumentId && documentTypes.some((group) => group.types.includes(selectedDocumentType))) {
       draftDocumentId ||= `doc-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -1200,6 +1492,7 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
       const item = order?.[itemKey]?.find((record) => record.id === itemId);
       if (item) item.category = event.target.value;
     }
+    persistOrders();
     renderCommitment();
     return;
   }
@@ -1209,6 +1502,7 @@ document.querySelector("#commitmentFields").addEventListener("change", (event) =
     if (order) {
       order[event.target.name] = event.target.value;
       renderPreview(order);
+      persistOrders();
     }
   }
 });
@@ -1294,6 +1588,7 @@ document.addEventListener("click", (event) => {
       editingDocumentId = record.id;
       draftDocumentId = null;
       selectedDocumentType = record.type;
+      draftDocumentValues = {};
       renderCommitment();
     }
   }
@@ -1301,6 +1596,7 @@ document.addEventListener("click", (event) => {
   if (cancelDocumentEditButton) {
     editingDocumentId = null;
     draftDocumentId = null;
+    draftDocumentValues = {};
     selectedDocumentType = "";
     renderCommitment();
   }
@@ -1350,9 +1646,11 @@ document.querySelectorAll("[data-close-package]").forEach((button) => button.add
 }));
 
 renderOrders();
+setSyncStatus("local");
+startSharedMode();
 previewChannel?.addEventListener("message", (event) => {
   if (event.data?.type === "preview-ready") {
     const order = orders.find((record) => record.id === event.data.orderId);
-    if (order) previewChannel.postMessage({ type: "update", order });
+    if (order) previewChannel.postMessage({ type: "update", order: reportOrder(order) });
   }
 });
