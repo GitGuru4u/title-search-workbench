@@ -8,6 +8,7 @@
     <link rel="icon" href="favicon.svg" type="image/svg+xml">
     <title>Title Desk | Search &amp; Commitments</title>
     <link rel="stylesheet" href="styles.css">
+    <script src="sync.js" defer></script>
     <script src="report.js" defer></script>
     <script src="app.js" defer></script>
   </head>
@@ -18,6 +19,7 @@
         <span><strong>Title Desk</strong><small>SEARCH &amp; COMMITMENTS</small></span>
       </a>
       <div class="topbar-right">
+        <span class="sync-badge" id="syncBadge" data-state="local" role="status">Local only · not shared</span>
         <span class="environment-tag">SAMPLE WORKSPACE</span>
         <span class="avatar" aria-label="Sample user">JD</span>
       </div>
@@ -33,7 +35,7 @@
         </nav>
         <div class="sidebar-note">
           <span class="note-icon" aria-hidden="true">i</span>
-          <p>Demo workspace<br><small>Changes stay in this browser.</small></p>
+          <p id="syncNote">Demo workspace<br><small>Changes stay in this browser.</small></p>
         </div>
         <div class="sidebar-bottom">TITLE DESK <span>•</span> PROTOTYPE</div>
       </aside>
